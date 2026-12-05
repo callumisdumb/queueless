@@ -1,113 +1,158 @@
 /**
- * The protections every page carries, checked from the outside.
+ * What must never be shown, who may see what, and how the pages defend themselves.
  */
-import { WHO, actionField, expect, notice, openRecord, resetDemo, test } from './fixtures'
-import { OPEN_URL } from './settings'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import { ALL, WHO, enterDetails, expect, resetDemo, signIn, test } from './fixtures'
+import { OPEN_DIR, OPEN_URL } from './settings'
 
-test.beforeEach(async ({ page }) => {
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage({ baseURL: OPEN_URL })
   await resetDemo(page)
+  await page.close()
 })
 
-test('every page carries the security headers', async ({ request }) => {
-  for (const path of ['/', `/t/${WHO.onTheList}`, '/staff', '/link', '/wording', '/standards', '/no-such-page']) {
-    const response = await request.get(path)
-    const headers = response.headers()
-    const policy = headers['content-security-policy'] ?? ''
-    expect(policy, path).toContain("default-src 'self'")
-    expect(policy, path).toMatch(/script-src 'self' 'nonce-[\w+/=-]+' 'strict-dynamic'(;|$)/)
-    expect(policy, path).toMatch(/style-src 'self' 'nonce-[\w+/=-]+'(;|$)/)
-    expect(policy, path).toContain("frame-ancestors 'none'")
-    expect(policy, path).toContain("form-action 'self'")
-    expect(policy, path).not.toContain('unsafe-inline')
-    expect(policy, path).not.toContain('unsafe-eval')
-    expect(headers['x-content-type-options'], path).toBe('nosniff')
-    expect(headers['x-frame-options'], path).toBe('DENY')
-    expect(headers['referrer-policy'], path).toBe('same-origin')
-    expect(headers['cross-origin-opener-policy'], path).toBe('same-origin')
-    expect(headers['strict-transport-security'], path).toBe('max-age=31536000')
-    expect(headers['x-powered-by'], path).toBeUndefined()
+/** The ways a date of birth might be written on a page. */
+function dobShapes(dob: string): string[] {
+  const [y, m, d] = dob.split('-').map(Number)
+  const month = new Date(Date.UTC(y, m - 1, d)).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })
+  return [dob, `${d} ${month} ${y}`, `${d}/${m}/${y}`, `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`]
+}
+
+test('the request pages show nothing the case system keeps private', async ({ page }) => {
+  for (const p of ALL) {
+    if (p === WHO.noTexts) continue
+    await signIn(page, p)
+    const pages = ['/status', '/status/changed', '/status/no-longer-needed', '/status/still-needed']
+    for (const path of pages) {
+      await page.goto(path)
+      const html = await page.content()
+      const secrets = [p.name, p.name.split(' ')[1], p.seed.phone, p.seed.address, p.seed.need, p.seed.referredBy, p.id, ...dobShapes(p.seed.dob), ...(p.seed.worker ? [p.seed.worker] : [])]
+      for (const secret of secrets) expect(html.includes(secret), `${p.name} on ${path}: ${secret}`).toBe(false)
+      expect(await page.locator('body').innerText(), `${p.name} on ${path}`).not.toMatch(/priority|eligib|risk rating/i)
+    }
   }
 })
 
-test('each page gets a fresh one-time code, and every script on it carries that code', async ({ request }) => {
-  const seen = new Set<string>()
-  for (const path of ['/', `/t/${WHO.onTheList}`, '/staff', '/wording']) {
-    const response = await request.get(path)
-    const nonce = /'nonce-([^']+)'/.exec(response.headers()['content-security-policy'] ?? '')?.[1] ?? ''
-    expect(nonce.length, path).toBeGreaterThan(20)
-    expect(seen.has(nonce), 'a code is never reused').toBe(false)
-    seen.add(nonce)
-
-    const html = await response.text()
-    const scripts = html.match(/<script\b[^>]*>/g) ?? []
-    expect(scripts.length, path).toBeGreaterThan(0)
-    for (const tag of scripts) expect(tag, path).toContain(`nonce="${nonce}"`)
-    expect(html, `${path} has no inline styles`).not.toMatch(/\sstyle="/)
-    expect(html, `${path} has no inline event handlers`).not.toMatch(/\son[a-z]+="/)
+test('the request pages need the details to be entered first', async ({ page }) => {
+  for (const path of ['/status', '/status/changed', '/status/still-needed', '/status/no-longer-needed']) {
+    await page.goto(path)
+    await expect(page, path).toHaveURL(/\/check$/)
   }
 })
 
-test('the built-in image resizer will not process anything', async ({ request }) => {
-  for (const url of ['/favicon.ico', '/icon.svg', 'https://example.com/picture.png']) {
-    const response = await request.get(`/_next/image?url=${encodeURIComponent(url)}&w=64&q=75`)
-    expect(response.status(), url).toBe(400)
+test('a made-up or changed sign-in cookie gets nothing', async ({ page, context }) => {
+  const exp = Date.now() + 600_000
+  await context.addCookies([{ name: 'ql_person', value: `${WHO.waiting.ref}.${exp}.bm90LWEtcmVhbC1zaWduYXR1cmU`, url: OPEN_URL }])
+  await page.goto('/status')
+  await expect(page).toHaveURL(/\/check$/)
+})
+
+/** Makes a sign-in cookie the way the server does, using the key file the test server wrote. */
+function cookieFor(ref: string, expires: number): string {
+  const raw = fs.readFileSync(`${OPEN_DIR}/.queueless-secret`, 'utf8').trim()
+  const key = crypto.createHash('sha256').update(`queueless:${raw}`).digest()
+  const sig = crypto.createHmac('sha256', key).update(`person:${ref}.${expires}`).digest('base64url')
+  return `${ref}.${expires}.${sig}`
+}
+
+test('after 20 minutes without use, people are told they were signed out', async ({ page, context }) => {
+  await context.addCookies([{ name: 'ql_person', value: cookieFor(WHO.booked.ref, Date.now() - 1000), url: OPEN_URL }])
+  await page.goto('/status')
+  await expect(page).toHaveURL(/\/signed-out\?timeout=1$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('For your security, we signed you out')
+  expect((await context.cookies()).find((c) => c.name === 'ql_person')).toBeUndefined()
+})
+
+test('a cookie made with the right key works, which proves the test above is testing the expiry', async ({ page, context }) => {
+  await context.addCookies([{ name: 'ql_person', value: cookieFor(WHO.booked.ref, Date.now() + 60_000), url: OPEN_URL }])
+  await page.goto('/status')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your assessment is booked')
+})
+
+test('every request page starts the 20 minutes again, and the cookies cannot be read by scripts', async ({ page, context }) => {
+  await signIn(page, WHO.booked)
+  const first = (await context.cookies()).find((c) => c.name === 'ql_person')!
+  expect(first.httpOnly).toBe(true)
+  expect(first.sameSite).toBe('Strict')
+  await page.waitForTimeout(1100)
+  await page.goto('/status/changed')
+  const second = (await context.cookies()).find((c) => c.name === 'ql_person')!
+  expect(Number(second.value.split('.')[1])).toBeGreaterThan(Number(first.value.split('.')[1]))
+  expect(await page.evaluate(() => document.cookie)).not.toContain('ql_person')
+})
+
+test('a reference is locked for an hour after 5 wrong dates of birth, whoever tries next', async ({ page }) => {
+  const agnes = WHO.noTexts
+  /* Agnes was born on the 3rd, so days from the 10th on are always wrong. */
+  for (let i = 10; i <= 13; i++) {
+    await enterDetails(page, { ...agnes, day: String(i) })
+    await expect(page.locator('.govuk-error-summary')).toBeVisible()
   }
+  await expect(page.locator('.govuk-inset-text')).toContainText('You can try 1 more time')
+  await enterDetails(page, { ...agnes, day: '14' })
+  await expect(page).toHaveURL(/\/check\/locked$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('You need to wait before you try again')
+
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': '10.200.200.200' })
+  await enterDetails(page, agnes)
+  await expect(page).toHaveURL(/\/check\/locked$/)
 })
 
-test('search engines are told to stay away', async ({ request }) => {
-  const robots = await (await request.get('/robots.txt')).text()
-  expect(robots).toMatch(/User-Agent: \*\s+Disallow: \//i)
-  const html = await (await request.get('/')).text()
-  expect(html).toMatch(/<meta name="robots" content="noindex[^"]*"/)
+test('nothing typed into a form ends up in a web address', async ({ page }) => {
+  await enterDetails(page, { ...WHO.booked, day: '1' })
+  expect(page.url()).toBe(`${OPEN_URL}/check`)
+  await signIn(page, WHO.booked)
+  await page.goto('/status/changed')
+  await page.getByLabel('What has changed?').fill('Private words about my health')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  expect(page.url()).toBe(`${OPEN_URL}/status/changed`)
 })
 
-test('a form posted from another website is refused, and the same form posted from this one works', async ({ page, request }) => {
-  await page.goto(`/t/${WHO.onTheList}`)
-  const field = await actionField(page.locator('.checkin form'))
-  const form = { [field]: '', ref: WHO.onTheList }
-
-  const hostile = await request.post(`/t/${WHO.onTheList}`, { multipart: form, headers: { Origin: 'https://attacker.example' }, maxRedirects: 0 })
-  expect(hostile.status(), 'a cross-site post is turned away').toBeGreaterThanOrEqual(400)
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Quick check. Do you still need this?' })).toBeVisible()
-
-  const own = await request.post(`/t/${WHO.onTheList}`, { multipart: form, headers: { Origin: OPEN_URL }, maxRedirects: 0 })
-  expect(own.status()).toBe(303)
-  expect(own.headers().location).toContain(`/t/${WHO.onTheList}?done=checkin`)
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Quick check. Do you still need this?' })).toHaveCount(0)
+test('signing out cannot be started from another site', async ({ request }) => {
+  const response = await request.post('/sign-out', { headers: { origin: 'https://evil.example' }, maxRedirects: 0 })
+  expect(response.status()).toBe(403)
+  const staff = await request.post('/staff/sign-out', { headers: { origin: 'https://evil.example' }, maxRedirects: 0 })
+  expect(staff.status()).toBe(403)
 })
 
-test('what people type is shown as text, never run as code', async ({ page }) => {
-  const nasty = '<img src=x onerror="document.title=\'hacked\'"><script>document.title="hacked"</script>'
-  await page.goto(`/t/${WHO.onTheList}/change`)
-  await page.getByLabel('Anything you want to add (optional)').fill(nasty)
-  await page.getByRole('button', { name: 'Send update' }).click()
-  await expect(notice(page)).toHaveText('Update sent to the team.')
-
-  const record = await openRecord(page, WHO.onTheList)
-  await expect(record.locator('blockquote')).toHaveText(nasty)
-  await expect(record.locator('blockquote img, blockquote script')).toHaveCount(0)
-  await expect(page).toHaveTitle('Staff queue - Queueless')
-
-  await record.locator('#s-msg').fill(nasty)
-  await record.getByRole('button', { name: 'Post update' }).click()
-  await page.goto(`/t/${WHO.onTheList}`)
-  await expect(page.locator('.updates li').first()).toContainText(nasty)
-  await expect(page.locator('.updates img')).toHaveCount(0)
-  await expect(page).toHaveTitle('Your request - Queueless')
+test('pages carry strict security headers and are kept out of search engines and caches', async ({ page }) => {
+  await signIn(page, WHO.booked)
+  const response = await page.goto('/status')
+  const headers = response!.headers()
+  expect(headers['content-security-policy']).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/)
+  expect(headers['content-security-policy']).toContain("frame-ancestors 'none'")
+  expect(headers['content-security-policy']).toContain("form-action 'self'")
+  expect(headers['content-security-policy']).not.toContain('unsafe-inline')
+  expect(headers['x-frame-options']).toBe('DENY')
+  expect(headers['referrer-policy']).toBe('same-origin')
+  expect(headers['x-content-type-options']).toBe('nosniff')
+  expect(headers['cache-control']).toContain('no-store')
+  expect(headers['x-powered-by']).toBeUndefined()
+  expect(await page.evaluate(() => document.querySelector('meta[name="robots"]')?.getAttribute('content'))).toBe('noindex, nofollow')
 })
 
-test('an address that does not exist gets a proper not-found page', async ({ page, problems }) => {
-  const response = await page.goto('/no-such-page')
-  expect(response?.status()).toBe(404)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText("We can't find that page")
-  problems.length = 0 // the browser logs the 404 itself, which is expected here
+test('a public body gets the GOV.UK Design System look, with its own colour and no private-provider styles', async ({ page, request }) => {
+  const css = await (await request.get('/theme.css')).text()
+  expect(css).toContain('--govuk-brand-colour:#106165')
+  expect(css).not.toContain('--app-font')
+  await page.goto('/')
+  await expect(page.locator('.app-header')).toHaveCSS('background-color', 'rgb(16, 97, 101)')
+  /* None of the GOV.UK brand: no crown, no GOV.UK name in the header, no GDS Transport typeface. */
+  await expect(page.locator('.app-header')).not.toContainText('GOV.UK')
+  await expect(page.locator('body')).not.toHaveCSS('font-family', /GDS Transport/)
+  expect(await page.content()).not.toContain('govuk-crest')
 })
 
-test('a reference in an address is cleaned before it is used', async ({ page }) => {
-  await page.goto('/t/ql-7h3k')
-  await expect(page.locator('.ticket-stub')).toContainText('QL-7H3K')
-  await page.goto('/staff?case=%3Cscript%3E')
-  await expect(page.locator('#record')).toContainText('Pick someone from the queue to open their record.')
+test('the demo case system is a separate store: the Queueless file holds no names', async () => {
+  const bytes = ['queueless.db', 'queueless.db-wal']
+    .map((f) => `${OPEN_DIR}/${f}`)
+    .filter((f) => fs.existsSync(f))
+    .map((f) => fs.readFileSync(f).toString('latin1'))
+    .join('')
+  for (const p of ALL) {
+    expect(bytes.includes(p.name), p.name).toBe(false)
+    expect(bytes.includes(p.seed.phone), p.seed.phone).toBe(false)
+    expect(bytes.includes(p.seed.dob), p.seed.dob).toBe(false)
+  }
 })

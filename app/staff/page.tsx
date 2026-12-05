@@ -1,150 +1,119 @@
 import Link from 'next/link'
-import { setPolicy } from '@/app/actions'
-import { AutoRefresh } from '@/components/client'
+import { NotificationBanner, P, WarningText } from '@/components/govuk'
 import { StaffShell } from '@/components/shell'
-import { CasePanel, ListTools, QueueRow } from '@/components/staff'
-import { Keep, Notice, type Search, doneCode, one } from '@/components/ui'
-import { POLICIES, POLICY_ORDER } from '@/content/policies'
-import { requireStaff } from '@/lib/auth'
-import { load } from '@/lib/data'
-import { fmtHours, people } from '@/lib/format'
-import { STAFF_ERRORS, STAFF_NOTICES } from '@/lib/notices'
-import { QUEUE_FILTERS, assessed, cleanRef, filterQueue, finished, flags, isQueueFilter, outItems } from '@/lib/rules'
+import { lockOn, requireStaff } from '@/lib/auth'
+import { caseSystem } from '@/lib/connector'
+import { daysFrom, longDate, waited } from '@/lib/dates'
+import { pageTitle, setup } from '@/lib/page'
+import { demoMode } from '@/lib/service'
+import { allRecords, countOutgoing, getSetting } from '@/lib/store'
+import { STAGES, type StageId } from '@/lib/types'
 
 export const instant = false
-export const metadata = { title: 'Staff queue' }
 
-export default async function StaffPage({ searchParams }: { searchParams: Search }) {
-  const sp = await searchParams
-  /* Someone sent to sign in first comes back to the record they asked for. */
-  const wanted = cleanRef(one(sp.case))
-  await requireStaff(wanted ? `/staff?case=${wanted}` : '/staff')
-  const { cases, t, now, settings } = await load()
+export async function generateMetadata() {
+  const { t } = await setup()
+  return { title: pageTitle(t, 'Staff pages') }
+}
 
-  const rawFilter = one(sp.filter)
-  const filter = isQueueFilter(rawFilter) ? rawFilter : 'all'
-  const q = one(sp.q).slice(0, 60)
-  const sel = cases.find((c) => c.ref === wanted) ?? null
-  const list = filterQueue(cases, filter, q, now)
-  const keep = { filter: filter === 'all' ? '' : filter, q }
+const STAGE_NAMES: Record<StageId, string> = {
+  received: 'Received, not checked yet',
+  waiting: 'On the waiting list',
+  allocated: 'With a worker',
+  booked: 'Assessment booked',
+  assessed: 'Assessment done',
+}
 
-  /** A link back to this page with the filter and search kept, plus whatever is passed in. */
-  const href = (extra: Record<string, string> = {}, hash = '') => {
-    const p = new URLSearchParams()
-    for (const [k, v] of Object.entries({ ...keep, ...extra })) if (v) p.set(k, v)
-    const query = p.toString()
-    return `/staff${query ? `?${query}` : ''}${hash}`
-  }
-
-  const open = cases.filter((c) => !finished(c))
-  const todo = open.filter((c) => !assessed(c))
-  const care = open.filter((c) => c.stage === 'arranging' && c.service === 'Care at home')
-  const hours = care.reduce((n, c) => n + (Number(c.hours) || 0), 0)
-  const look = cases.filter((c) => flags(c, now).length)
-  const owed = cases.reduce((n, c) => n + outItems(c, t).filter((i) => !i.done).length, 0)
-  const pol = POLICIES[settings.policy]
-
-  const done = doneCode(sp, now)
-  const err = one(sp.err)
-  const sent = Number(one(sp.n)) || 0
-  const notice = done === 'batch' && sent ? `Check-in sent to ${people(sent)}. Pretend texts. No reply after a week means a phone call.` : STAFF_NOTICES[done]
-  /* Errors that belong to a field are shown beside that field in the record. The rest are shown here. */
-  const pageError = ['gone', 'closed', 'demo', 'note', 'moved', 'stale', 'already'].includes(err) ? STAFF_ERRORS[err] : ''
+export default async function StaffHome() {
+  await requireStaff('/staff')
+  const { today } = await setup()
+  const records = allRecords()
+  const open = records.filter((r) => !r.closed)
+  const count = (stage: StageId) => open.filter((r) => r.stage === stage).length
+  const waits = open.filter((r) => r.stage === 'waiting').map((r) => daysFrom(r.receivedOn, today))
+  const longest = waits.length ? Math.max(...waits) : 0
+  const asked = open.filter((r) => r.checkin).length
+  const closedRecently = records.filter((r) => r.closed && daysFrom(r.closed.on, today) < 28).length
+  const outbox = countOutgoing()
+  const lastSync = getSetting('lastSync')
+  const cs = caseSystem()
 
   return (
-    <StaffShell t={t} active="queue" owed={owed}>
-      <main className={sel ? 'staff has-case' : 'staff'} id="main" tabIndex={-1}>
-        <h1 className="vh">Staff queue</h1>
-        {notice ? <Notice>{notice}</Notice> : null}
-        {pageError ? <Notice bad>{pageError}</Notice> : null}
-        <div className="strip">
-          <div>
-            <b>{todo.length}</b>
-            <span>waiting for an assessment</span>
-          </div>
-          <div>
-            <b>{care.length}</b>
-            <span>assessed, waiting for care at home</span>
-          </div>
-          <div>
-            <b>{fmtHours(hours)}</b>
-            <span>care hours a week not yet in place</span>
-          </div>
-          <Link className="look" href="/staff?filter=look" prefetch={false}>
-            <b>{look.length}</b>
-            <span>need a look</span>
-          </Link>
+    <StaffShell active="home">
+      <div className="govuk-grid-row">
+        <div className="govuk-grid-column-two-thirds">
+          <h1 className="govuk-heading-l">Staff pages</h1>
+          <P text="Queueless shows people how far their request for a social care assessment has got, and passes their messages to the case system. It does not hold names, case notes or decisions. To work on someone's request, use the case system." />
+          {!lockOn() ? <WarningText text="These pages are not locked, because no staff passcode is set. That is only acceptable for a demo with made-up people. Set STAFF_PASSCODE before any real use." /> : null}
+          {outbox ? (
+            <NotificationBanner title="Important">
+              <p className="govuk-notification-banner__heading">
+                {outbox === 1 ? '1 message is' : `${outbox} messages are`} waiting to be passed to the case system.{' '}
+                <Link className="govuk-notification-banner__link" href="/staff/connection" prefetch={false}>
+                  Check the connection
+                </Link>
+              </p>
+            </NotificationBanner>
+          ) : null}
         </div>
-        <p className="hint">The first three are the counts Public Health Scotland publishes. Here they add themselves up from the queue.</p>
+      </div>
 
-        <section className="rules" aria-labelledby="h-rules">
-          <h2 id="h-rules">Rules in use</h2>
-          <div className="seg" role="group" aria-label="Whose published eligibility rules to follow">
-            <form action={setPolicy}>
-              <Keep values={{ ...keep, ref: sel?.ref ?? '' }} />
-              {POLICY_ORDER.map((key) => (
-                <button key={key} type="submit" name="policy" value={key} aria-pressed={settings.policy === key}>
-                  {POLICIES[key].name}
-                </button>
-              ))}
-            </form>
-          </div>
-          <p className="hint">
-            {pol.staff}
-            {pol.caveat ? ` ${pol.caveat}` : ''} <a href={pol.sources[0][1]}>Source</a>
+      <h2 className="govuk-heading-m">Open requests</h2>
+      <p className="govuk-body">These are totals only. They come from the status records Queueless holds, which have no names in them.</p>
+      <ul className="app-stats">
+        {STAGES.map((stage) => (
+          <li key={stage}>
+            <span className="app-figure">{count(stage)}</span>
+            {STAGE_NAMES[stage]}
+          </li>
+        ))}
+        <li>
+          <span className="app-figure">{asked}</span>
+          Asked if they still need an assessment, no answer yet
+        </li>
+        <li>
+          <span className="app-figure">{waits.length ? waited(longest) : 'None'}</span>
+          Longest wait on the waiting list
+        </li>
+        <li>
+          <span className="app-figure">{closedRecently}</span>
+          Closed in the last 28 days
+        </li>
+      </ul>
+
+      <div className="govuk-grid-row">
+        <div className="govuk-grid-column-two-thirds">
+          <h2 className="govuk-heading-m">What you can do here</h2>
+          <ul className="govuk-list govuk-list--spaced">
+            <li>
+              <Link className="govuk-link govuk-!-font-weight-bold" href="/staff/wording" prefetch={false}>
+                Change the wording
+              </Link>
+              <br />
+              Every line people read on the service, and every text message they are sent.
+            </li>
+            <li>
+              <Link className="govuk-link govuk-!-font-weight-bold" href="/staff/connection" prefetch={false}>
+                Check the connection to the case system
+              </Link>
+              <br />
+              What Queueless copies, what it never copies, and when it last updated.
+            </li>
+            {demoMode() ? (
+              <li>
+                <Link className="govuk-link govuk-!-font-weight-bold" href="/case-system" prefetch={false}>
+                  Open the demo case system
+                </Link>
+                <br />
+                Stands in for Eclipse, CareFirst or Liquidlogic. Move made-up requests on and see what people would see.
+              </li>
+            ) : null}
+          </ul>
+          <p className="govuk-body-s">
+            {cs ? `Connected to ${cs.name}.` : 'No case system is connected.'} {lastSync ? `Last full update ${longDate(lastSync)}.` : 'Not updated yet.'}
           </p>
-        </section>
-
-        <ListTools cases={cases} now={now} keep={keep} open={one(sp.tools) === '1'} />
-
-        <div className="tools">
-          {QUEUE_FILTERS.map(([id, label]) => (
-            <Link key={id} className="chip" href={href({ filter: id === 'all' ? '' : id })} prefetch={false} aria-current={filter === id ? 'true' : undefined}>
-              {label}
-            </Link>
-          ))}
-          <form action="/staff" method="get" role="search">
-            {keep.filter ? <input type="hidden" name="filter" value={keep.filter} /> : null}
-            <input type="search" id="q-search" name="q" className="search" placeholder="Search name or reference" aria-label="Search name or reference" defaultValue={q} />
-            <button type="submit" className="chip">
-              Search
-            </button>
-          </form>
         </div>
-
-        <div className={sel ? 'cols has-case' : 'cols'}>
-          <div className="queue">
-            <div className="qhead" aria-hidden="true">
-              <span>Person</span>
-              <span>Priority</span>
-              <span>Stage</span>
-              <span>Waiting</span>
-            </div>
-            {list.length ? (
-              list.map((c) => <QueueRow key={c.ref} c={c} now={now} href={href({ case: c.ref }, '#record')} current={sel?.ref === c.ref} />)
-            ) : (
-              <p className="empty">Nobody matches. Clear the search or pick another filter.</p>
-            )}
-          </div>
-          <div className="case" id="record" role="region" aria-label="Record">
-            {sel ? (
-              <CasePanel
-                c={sel}
-                cases={cases}
-                t={t}
-                now={now}
-                settings={settings}
-                keep={keep}
-                backHref={href()}
-                state={{ err, band: one(sp.band), risk: one(sp.risk), service: one(sp.service) }}
-              />
-            ) : (
-              <p className="hint">Pick someone from the queue to open their record.</p>
-            )}
-          </div>
-        </div>
-      </main>
-      <AutoRefresh />
+      </div>
     </StaffShell>
   )
 }

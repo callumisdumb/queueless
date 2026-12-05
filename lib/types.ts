@@ -1,118 +1,97 @@
-export type Band = 'critical' | 'substantial' | 'moderate' | 'low'
-export type StageId = 'received' | 'checked' | 'assigned' | 'booked' | 'arranging' | 'started'
-export type PolicyKey = 'north' | 'east' | 'south'
-export type SystemKey = 'eclipse' | 'carefirst' | 'liquidlogic'
-export type ChangeType = 'fall' | 'health' | 'carer' | 'coping' | 'appointment' | 'contact' | 'better' | 'other'
-export type ByKey = 'person' | 'relative' | 'other'
-export type HardKey = 'wash' | 'meals' | 'meds' | 'move' | 'out' | 'house' | 'alone' | 'caring'
-export type AccessKey = '' | 'door' | 'someone' | 'keysafe' | 'phone'
-export type TimeKey = 'am' | 'pm'
-export type CheckinReply = '' | 'still' | 'changed' | 'stop' | 'phoned'
+/**
+ * The shapes of the data.
+ *
+ * Queueless keeps one small record per request: a StatusRecord. It has no name, address, phone number,
+ * date of birth, reason for the request, referrer, priority, decision or notes. Those stay in the council's
+ * case system. The connector copies only the fields below, and a test checks it never copies anything else.
+ */
+import type { Ymd } from './dates'
 
-export interface LogEntry {
+/** Where a request has got to. The order matters: each one comes after the one before. */
+export const STAGES = ['received', 'waiting', 'allocated', 'booked', 'assessed'] as const
+export type StageId = (typeof STAGES)[number]
+
+export const VISIT_KINDS = ['home', 'phone', 'video'] as const
+export type VisitKind = (typeof VISIT_KINDS)[number]
+
+/** Why a request was closed, as a category. The case system holds the detail; Queueless only needs the category. */
+export const CLOSE_REASONS = ['assessed', 'not-needed', 'no-reply', 'other-help', 'moved', 'other'] as const
+export type CloseReason = (typeof CLOSE_REASONS)[number]
+
+/** The kinds of message a person can send through Queueless. */
+export const MESSAGE_KINDS = ['checkin-yes', 'checkin-no', 'checkin-unsure', 'changed', 'not-needed'] as const
+export type MessageKind = (typeof MESSAGE_KINDS)[number]
+
+/** The longest message a person can send through Queueless. */
+export const MAX_MESSAGE = 500
+
+export const isStage = (v: unknown): v is StageId => STAGES.includes(v as StageId)
+export const isVisitKind = (v: unknown): v is VisitKind => VISIT_KINDS.includes(v as VisitKind)
+export const isCloseReason = (v: unknown): v is CloseReason => CLOSE_REASONS.includes(v as CloseReason)
+export const isMessageKind = (v: unknown): v is MessageKind => MESSAGE_KINDS.includes(v as MessageKind)
+
+export interface Visit {
+  /** The start of the visit, as an ISO timestamp. */
   at: string
-  who: string
-  /** What staff see in the history. */
-  text: string
-  /** True when the person can see this entry. */
-  pub: boolean
-  /** What the person sees, when it should read differently from the staff line. */
-  ptext?: string
+  kind: VisitKind
 }
 
-export interface TextMessage {
-  at: string
-  body: string
-}
-
-export interface Change {
-  id: string
-  at: string
-  by: ByKey
-  types: ChangeType[]
-  text: string
-  status: 'new' | 'reviewed'
-  reviewedAt: string
-  outcome: string
-}
-
+/** A question the team has asked: does the person still need an assessment? Only an open one is copied. */
 export interface Checkin {
-  sentAt: string
-  reply: CheckinReply
-  repliedAt: string
+  askedOn: Ymd
+  dueOn: Ymd
 }
 
-export interface Outcome {
-  risk: Band
-  eligible: boolean
-  policy: PolicyKey
-  /** The funding rule as it was worded on the day, kept with the decision. */
-  funded: string
-  note: string
-  at: string
-}
-
-export interface Prep {
-  at: string
-  matters: string
-  hard: HardKey[]
-  who: string
-  access: AccessKey
-  times: TimeKey[]
-  short: boolean
-  comms: string
-}
-
-export interface StopRequest {
-  at: string
-  status: 'new' | 'kept' | 'closed'
-  doneAt?: string
-}
-
-export interface Case {
+/** Everything Queueless knows about one request. */
+export interface StatusRecord {
   ref: string
-  name: string
-  age: number
-  phone: string
-  area: string
-  source: string
-  need: string
-  band: Band
+  /** A keyed hash of the reference and date of birth, so a date of birth can be checked without being stored. */
+  dobCheck: string
+  receivedOn: Ymd
   stage: StageId
-  receivedAt: string
-  stageAt: Partial<Record<StageId, string>>
-  assessor: string
-  appointment: string
-  service: string
-  hours: number
-  outcome: Outcome | null
-  advice: string
+  /** The day each stage was reached. */
+  stageOn: Partial<Record<StageId, Ymd>>
+  visit: Visit | null
   checkin: Checkin | null
-  /** Answers to earlier check-ins, kept so they can still be copied into the case system. */
-  ciPast: { reply: CheckinReply; at: string }[]
-  changes: Change[]
-  stop: StopRequest | null
-  closed: { at: string; reason: string } | null
-  prep: Prep | null
-  /** Items a worker has marked as copied into the case system, by item id. */
-  recorded: Record<string, { at: string }>
-  log: LogEntry[]
-  texts: TextMessage[]
-  updatedAt: string
+  closed: { on: Ymd; reason: CloseReason } | null
+  /** The day the case system last changed the request. */
+  updatedOn: Ymd
+  /** Messages the person sent through Queueless: only what kind and when. The words went to the case system and are not kept. */
+  sent: SentNote[]
 }
 
-export interface Settings {
-  policy: PolicyKey
-  system: SystemKey
-  lastPull: { at: string; names: string[]; system: string } | null
-}
-
-/** One thing a person told Queueless that the case system does not hold yet. */
-export interface OutItem {
-  id: string
+export interface SentNote {
+  kind: MessageKind
   at: string
-  kind: string
+  /** A keyed hash of the words, kept for 2 minutes so a form sent twice is only passed on once. */
+  digest?: string
+}
+
+/** A message on its way to the case system. It is deleted as soon as the case system has it. */
+export interface Outgoing {
+  id: string
+  ref: string
+  kind: MessageKind
+  /** What the person wrote, if anything. */
   text: string
-  done: boolean
-  doneAt: string
+  /** For a change: whether they want a phone call about it. */
+  phoneBack: boolean | null
+  at: string
+}
+
+/**
+ * What the case system exposes about a request, for the connector to read.
+ * This is the read model a council would ask its supplier to provide. It includes the date of birth only
+ * so the connector can make the keyed hash. The date of birth itself is never stored by Queueless.
+ */
+export interface CaseStatus {
+  ref: string
+  dob: Ymd
+  receivedOn: Ymd
+  stage: StageId
+  stageOn: Partial<Record<StageId, Ymd>>
+  visit: Visit | null
+  checkin: Checkin | null
+  closed: { on: Ymd; reason: CloseReason } | null
+  updatedOn: Ymd
 }

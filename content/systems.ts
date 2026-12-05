@@ -1,21 +1,21 @@
-import type { SystemKey } from '@/lib/types'
+/**
+ * Case systems the connector could talk to, and what is known about connecting to each.
+ * Supplier and council facts were checked on 5 December 2026 and the sources are listed with each one.
+ * None of these is connected. In demo mode the demo case system stands in for all of them.
+ */
+export type SystemKey = 'eclipse' | 'carefirst' | 'liquidlogic'
+export type Readiness = 'Likely' | 'Possible' | 'Unknown' | 'Not expected'
 
-export type CheckState = 'yes' | 'part' | 'todo'
-
-export interface CaseSystem {
+export interface KnownSystem {
   name: string
   by: string
   about: string
   sources: [label: string, url: string][]
-  /** Steps two to four of the link. Step one, side by side, is the same for every system. */
-  levels: [state: CheckState, label: string, text: string][]
+  /** How each of the three connections might be done with this system. */
+  routes: { status: [Readiness, string]; messages: [Readiness, string]; texts: [Readiness, string] }
 }
 
-/**
- * Case systems the link can sit beside. Supplier and council facts were checked on 5 December 2026.
- * Nothing here is connected: these notes say what each supplier publishes about connecting.
- */
-export const SYSTEMS: Record<SystemKey, CaseSystem> = {
+export const SYSTEMS: Record<SystemKey, KnownSystem> = {
   eclipse: {
     name: 'Eclipse',
     by: 'Civica, formerly OLM Systems',
@@ -25,26 +25,26 @@ export const SYSTEMS: Record<SystemKey, CaseSystem> = {
       ['Civica product page', 'https://www.civica.com/en-gb/product-pages/civica-eclipse-case-management/'],
       ['G-Cloud listing, Eclipse Financial Management', 'https://www.applytosupply.digitalmarketplace.service.gov.uk/g-cloud/services/408596393662835'],
     ],
-    levels: [
-      ['part', 'Needs the IT team', 'A report of who is waiting, run from the reporting database each morning and left in a secure folder. Queueless reads it and texts anyone whose step has changed.'],
-      ['part', 'Supplier says it can', 'Reading the waiting list through the Eclipse API as it changes. Access has to be agreed between the council and Civica, then proved in the test sandbox.'],
-      ['todo', 'To confirm with Civica', 'Posting each item on the list above into the record as a case note. The listing says the API covers all levels of functionality. Nobody has tried it for Queueless.'],
-    ],
+    routes: {
+      status: ['Likely', 'Read the status fields through the Eclipse API, or from a report of open requests run from the reporting database.'],
+      messages: ['Possible', 'Add each message to the record as a case note or form through the API. Access has to be agreed with Civica and proved in the test sandbox.'],
+      texts: ['Possible', 'Send texts through GOV.UK Notify, using the phone number read at the moment of sending and never stored.'],
+    },
   },
   carefirst: {
     name: 'CareFirst',
     by: 'OLM Systems, now owned by Civica',
     about:
-      "No public API was found for CareFirst. Glasgow City Council's auditors report that OLM has turned its attention to Eclipse and told customers to plan a move. Devon has fed its dashboards from CareFirst through a data warehouse, so a daily file is the realistic link.",
+      "No public API was found for CareFirst. Glasgow City Council's auditors report that OLM has turned its attention to Eclipse and told customers to plan a move. Devon has fed its dashboards from CareFirst through a data warehouse.",
     sources: [
       ['Glasgow internal audit', 'https://onlineservices.glasgow.gov.uk/councillorsandcommittees/viewSelectedDocument.asp?c=P62AFQDNUTDXT1DXNT'],
       ['Devon on its reporting', 'https://www.devon.gov.uk/accesstoinformation/information_request/social-care-case-management-systems-2/'],
     ],
-    levels: [
-      ['part', 'Needs the IT team', 'A report of who is waiting, run from the CareFirst reporting database each morning and left in a secure folder. Queueless reads it and texts anyone whose step has changed.'],
-      ['todo', 'None found', 'No public API was found, so there is nothing to read as it changes.'],
-      ['todo', 'Not expected', 'Stay on the list above until the move to a newer system.'],
-    ],
+    routes: {
+      status: ['Possible', 'A file of open requests, made from the reporting database every hour or each morning and collected over a secure connection.'],
+      messages: ['Not expected', 'No public API was found. Messages would go to a secure team inbox for a worker to add to the record.'],
+      texts: ['Possible', 'The same as for Eclipse, if the file includes the phone number for sending only.'],
+    },
   },
   liquidlogic: {
     name: 'Liquidlogic',
@@ -55,18 +55,17 @@ export const SYSTEMS: Record<SystemKey, CaseSystem> = {
       ['G-Cloud listing', 'https://www.applytosupply.digitalmarketplace.service.gov.uk/g-cloud/services/989003999633905'],
       ['System C on portals', 'https://systemc.com/resource-hub/blogs/how-can-automation-play-a-part-in-social-care-reform'],
     ],
-    levels: [
-      ['part', 'Needs the IT team', 'A report of who is waiting, run each morning and left in a secure folder. Queueless reads it and texts anyone whose step has changed.'],
-      ['part', 'Supplier says it can', 'Reading the waiting list through the Liquidlogic APIs. Which functions they cover has to be checked against the specifications.'],
-      ['todo', 'To confirm with System C', 'Posting each item on the list above into the record. Not checked yet.'],
-    ],
+    routes: {
+      status: ['Likely', 'Read the status fields through the Liquidlogic APIs. Which functions they cover has to be checked against the specifications.'],
+      messages: ['Unknown', 'Not checked yet. Ask System C whether a message can be added to the record through the APIs.'],
+      texts: ['Possible', 'The same as for Eclipse.'],
+    },
   },
 }
 
 export const SYSTEM_ORDER: SystemKey[] = ['eclipse', 'carefirst', 'liquidlogic']
-export const isSystemKey = (k: unknown): k is SystemKey => k === 'eclipse' || k === 'carefirst' || k === 'liquidlogic'
-export const LEVELS = ['Side by side', 'A daily file in', 'A live read', 'Write-back']
 
+/** What is known about the case systems the three Ayrshire councils use. */
 export const AYRSHIRE: [name: string, text: string, url: string, label: string][] = [
   [
     'North Ayrshire',
@@ -88,36 +87,39 @@ export const AYRSHIRE: [name: string, text: string, url: string, label: string][
   ],
 ]
 
+/** Why each copied field is needed. The connection page lists these, and the tests check every copied field has a reason. */
+export const FIELD_REASONS: Record<string, string> = {
+  ref: 'To find the request. It is a random reference, not the case system ID.',
+  dobCheck: 'To check the date of birth someone enters. It is a keyed hash: the date of birth itself is not stored.',
+  receivedOn: 'To show when the request was made and how long the person has waited.',
+  stage: 'To show how far the request has got.',
+  stageOn: 'To show when each stage was reached.',
+  visit: 'To show the date, time and kind of the assessment visit.',
+  checkin: 'To ask whether the person still needs an assessment, and by when to answer.',
+  closed: 'To show that a request is closed, and the kind of reason, from a short fixed list.',
+  updatedOn: 'To show when the request last changed.',
+  sent: 'To show the person which messages they have sent, by kind and date only.',
+}
+
+/** What the connector never copies, however the case system is set up. */
+export const NEVER_COPIED = [
+  'Name, address, phone number or email address',
+  'Date of birth, except as a keyed hash',
+  'The case system ID',
+  'Why the person asked for help, or any health information',
+  'Who referred them',
+  'Priority, risk or urgency ratings',
+  'The worker’s name',
+  'Eligibility decisions, outcomes or care and support plans',
+  'Case notes, assessments or any documents',
+  'Anyone else on the record, such as carers or family',
+]
+
+/** Rules the service keeps to, so it shortens waits without pushing anyone off the list. */
 export const GUARD_RAILS = [
-  'Silence never closes a request. No reply to a check-in means a phone call.',
+  'Silence never closes a request. No answer to a check-in means a phone call, then a letter.',
   'Nobody is steered away from an assessment. The council has a duty to assess anyone who appears to need community care services.',
-  'A worker confirms every closure by phone, and the person is told.',
+  'A worker confirms every closure, and the person is told why.',
+  'The case system stays the record. Queueless shows status and passes messages on. It makes no decisions about people.',
   'Help offered while someone waits never changes their place on the list.',
-  'The case system stays the record. Queueless copies as little as it can and makes no decisions about people.',
-]
-
-export const HOW_IT_SHORTENS = [
-  'People who no longer need an assessment can say so early, and a worker confirms it by phone.',
-  'People who are getting worse are spotted and seen sooner, before a crisis.',
-  'Fewer calls to the duty team asking where a request has got to.',
-  'Visits start with the basics already known, and fewer are wasted at a locked door.',
-  'A cancelled visit can go to someone who said they can come at short notice.',
-  'The team can see which step holds people longest.',
-]
-
-export const COMES_IN = (system: string) => [
-  `The ${system} ID. People are matched on it, never on a name`,
-  'Name, phone number and area',
-  'When the request was made, who raised it and a one-line reason',
-  'Priority',
-  'The step reached, the assessor and the visit time',
-  'The outcome, and the date support starts',
-]
-
-export const GOES_BACK = [
-  'Changes people report, in their own words',
-  'Check-in answers',
-  'Requests to cancel, and closures a worker confirmed by phone',
-  'Get-ready answers',
-  'A daily note of the texts sent. Not in this version',
 ]

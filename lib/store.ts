@@ -1,126 +1,144 @@
 /**
- * Where the records are kept: one SQLite file, each request stored as a JSON document.
- * Nothing outside this file talks to the database, so swapping it for Postgres or a
- * council-hosted database later means rewriting this one module.
+ * Queueless's own store: one small status record per request, the messages on their way to the case system,
+ * and a few settings such as the wording. Nothing outside this file talks to queueless.db.
+ *
+ * There is deliberately no column for a name, address, phone number or date of birth. The records are JSON
+ * documents, so the connector's list of allowed fields is the only thing deciding what gets in, and a test
+ * checks that list.
  */
 import 'server-only'
-import Database from 'better-sqlite3'
-import fs from 'node:fs'
-import path from 'node:path'
-import { normalise } from './rules'
-import type { Case } from './types'
+import { type Db, openDb } from './db'
+import { queuelessDbFile } from './paths'
+import { type Outgoing, type StatusRecord, isStage } from './types'
 
-type Db = Database.Database
-const holder = globalThis as unknown as { __queueless?: { db: Db; file: string } }
+const SCHEMA = `
+  create table if not exists requests (
+    ref text primary key,
+    data text not null,
+    updated_at text not null
+  );
+  create table if not exists outbox (
+    id text primary key,
+    ref text not null,
+    data text not null,
+    created_at text not null
+  );
+  create table if not exists settings (
+    key text primary key,
+    value text not null
+  );
+`
 
-export function dbFile(): string {
-  return process.env.QUEUELESS_DB || path.join(process.cwd(), 'data', 'queueless.db')
-}
+const db = (): Db => openDb('queueless', queuelessDbFile(), SCHEMA)
 
-function open(): Db {
-  const file = dbFile()
-  if (holder.__queueless?.file === file) return holder.__queueless.db
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true })
-  const db = new Database(file)
-  db.pragma('journal_mode = WAL')
-  db.pragma('busy_timeout = 5000')
-  db.exec(`
-    create table if not exists cases (
-      ref text primary key,
-      data text not null,
-      updated_at text not null
-    );
-    create table if not exists settings (
-      key text primary key,
-      value text not null
-    );
-  `)
-  holder.__queueless = { db, file }
-  return db
-}
-
-/** Closes the file. Only the tests need this. */
-export function closeStore() {
-  holder.__queueless?.db.close()
-  holder.__queueless = undefined
-}
-
-const parse = (row: { ref: string; data: string } | undefined): Case | null => {
+function parse(row: { data: string } | undefined): StatusRecord | null {
   if (!row) return null
   try {
-    return normalise(JSON.parse(row.data), row.ref)
+    const rec = JSON.parse(row.data) as StatusRecord
+    return rec && typeof rec.ref === 'string' && isStage(rec.stage) ? { ...rec, sent: Array.isArray(rec.sent) ? rec.sent : [] } : null
   } catch {
     return null
   }
 }
 
-export function countCases(): number {
-  return (open().prepare('select count(*) as n from cases').get() as { n: number }).n
+export function getRecord(ref: string): StatusRecord | null {
+  return parse(db().prepare('select data from requests where ref = ?').get(ref) as { data: string } | undefined)
 }
 
-export function listCases(): Case[] {
-  const rows = open().prepare('select ref, data from cases order by ref').all() as { ref: string; data: string }[]
-  return rows.map(parse).filter((c): c is Case => !!c)
+export function allRecords(): StatusRecord[] {
+  const rows = db().prepare('select data from requests order by ref').all() as { data: string }[]
+  return rows.map(parse).filter((r): r is StatusRecord => !!r)
 }
 
-export function getCase(ref: string): Case | null {
-  return parse(open().prepare('select ref, data from cases where ref = ?').get(ref) as { ref: string; data: string } | undefined)
+export function countRecords(): number {
+  return (db().prepare('select count(*) as n from requests').get() as { n: number }).n
 }
 
-/** Adds records that are not there yet and leaves existing ones alone. Returns the ones it added. */
-export function addCases(cases: Case[]): Case[] {
-  const db = open()
-  const insert = db.prepare('insert or ignore into cases (ref, data, updated_at) values (?, ?, ?)')
-  const added: Case[] = []
-  db.transaction(() => {
-    for (const c of cases) {
-      if (insert.run(c.ref, JSON.stringify(c), c.updatedAt || new Date().toISOString()).changes) added.push(c)
-    }
-  }).immediate()
-  return added
+export function putRecord(rec: StatusRecord) {
+  db()
+    .prepare('insert into requests (ref, data, updated_at) values (?, ?, ?) on conflict(ref) do update set data = excluded.data, updated_at = excluded.updated_at')
+    .run(rec.ref, JSON.stringify(rec), new Date().toISOString())
 }
 
-/** Throws away every record and starts again with the ones given. Used to reset the demo. */
-export function replaceCases(cases: Case[]) {
-  const db = open()
-  const insert = db.prepare('insert into cases (ref, data, updated_at) values (?, ?, ?)')
-  db.transaction(() => {
-    db.prepare('delete from cases').run()
-    for (const c of cases) insert.run(c.ref, JSON.stringify(c), c.updatedAt || new Date().toISOString())
+export function deleteRecord(ref: string) {
+  db().prepare('delete from requests where ref = ?').run(ref)
+}
+
+export function deleteAllRecords() {
+  const d = db()
+  d.transaction(() => {
+    d.prepare('delete from requests').run()
+    d.prepare('delete from outbox').run()
   }).immediate()
 }
-
-export type Changed<R> = { found: false } | { found: true; saved: boolean; result: R }
 
 /**
- * Reads one record, lets the caller change a copy, and saves it, all in one database transaction
- * so two people acting at once cannot overwrite each other. A change that reports ok: false is not saved.
+ * Reads one record, lets the caller change a copy, and saves it, in one transaction so two requests
+ * at the same moment cannot overwrite each other. Returning false from the change means "do not save".
  */
-export function changeCase<R>(ref: string, change: (draft: Case) => R): Changed<R> {
-  const db = open()
-  return db
-    .transaction((): Changed<R> => {
-      const draft = getCase(ref)
-      if (!draft) return { found: false }
-      const result = change(draft)
-      const refused = !!result && typeof result === 'object' && 'ok' in result && (result as { ok: unknown }).ok === false
-      if (!refused) {
-        db.prepare('update cases set data = ?, updated_at = ? where ref = ?').run(JSON.stringify(draft), draft.updatedAt || new Date().toISOString(), ref)
-      }
-      return { found: true, saved: !refused, result }
+export function changeRecord(ref: string, change: (draft: StatusRecord, d: Db) => boolean): { found: boolean; saved: boolean } {
+  const d = db()
+  return d
+    .transaction(() => {
+      const draft = getRecord(ref)
+      if (!draft) return { found: false, saved: false }
+      if (!change(draft, d)) return { found: true, saved: false }
+      putRecord(draft)
+      return { found: true, saved: true }
     })
     .immediate()
 }
 
+/** Runs some reads and writes as one transaction. */
+export function inTransaction<R>(work: () => R): R {
+  return db().transaction(work).immediate()
+}
+
+/* ---------- messages on their way to the case system ---------- */
+
+/** Adds a message to the outbox. Pass the open database when calling from inside changeRecord. */
+export function addOutgoing(msg: Outgoing, d: Db = db()) {
+  d.prepare('insert into outbox (id, ref, data, created_at) values (?, ?, ?, ?)').run(msg.id, msg.ref, JSON.stringify(msg), msg.at)
+}
+
+export function listOutgoing(): Outgoing[] {
+  const rows = db().prepare('select data from outbox order by created_at').all() as { data: string }[]
+  return rows.flatMap((row) => {
+    try {
+      return [JSON.parse(row.data) as Outgoing]
+    } catch {
+      return []
+    }
+  })
+}
+
+export function deleteOutgoing(id: string) {
+  db().prepare('delete from outbox where id = ?').run(id)
+}
+
+/**
+ * Writes everything into the main database file and empties the write-ahead log, so that a message which has been
+ * passed on and deleted is not left behind in the log either.
+ */
+export function flushLog() {
+  db().pragma('wal_checkpoint(TRUNCATE)')
+}
+
+export function countOutgoing(): number {
+  return (db().prepare('select count(*) as n from outbox').get() as { n: number }).n
+}
+
+/* ---------- settings ---------- */
+
 export function getSetting(key: string): string | null {
-  const row = open().prepare('select value from settings where key = ?').get(key) as { value: string } | undefined
+  const row = db().prepare('select value from settings where key = ?').get(key) as { value: string } | undefined
   return row ? row.value : null
 }
 
 export function setSetting(key: string, value: string) {
-  open().prepare('insert into settings (key, value) values (?, ?) on conflict(key) do update set value = excluded.value').run(key, value)
+  db().prepare('insert into settings (key, value) values (?, ?) on conflict(key) do update set value = excluded.value').run(key, value)
 }
 
 export function deleteSetting(key: string) {
-  open().prepare('delete from settings where key = ?').run(key)
+  db().prepare('delete from settings where key = ?').run(key)
 }

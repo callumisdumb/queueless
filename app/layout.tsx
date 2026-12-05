@@ -1,30 +1,34 @@
-import type { Metadata } from 'next'
-import localFont from 'next/font/local'
+import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
-import './globals.css'
+import './main.css'
 
-/* Both typefaces are under the SIL Open Font Licence and are served from this site, so no page calls another company's servers. */
-const atkinson = localFont({
-  src: [
-    { path: './fonts/atkinson-400.woff2', weight: '400', style: 'normal' },
-    { path: './fonts/atkinson-700.woff2', weight: '700', style: 'normal' },
-  ],
-  variable: '--font-atkinson',
-  display: 'swap',
-})
-const bricolage = localFont({ src: './fonts/bricolage.woff2', weight: '200 800', variable: '--font-bricolage', display: 'swap' })
+/*
+ * main.css is made from styles/main.scss by `npm run styles`, which runs before `dev` and `build`.
+ * It is GOV.UK Frontend with the partnership's colour and a system typeface, plus a few styles of our own.
+ */
 
 export const metadata: Metadata = {
-  title: { default: 'Queueless', template: '%s - Queueless' },
-  description: 'Follow a request for a social care assessment. A prototype with made-up people.',
-  /* Pages hold personal records, so search engines are told to stay out. */
+  title: { default: 'Check your social care assessment request', template: '%s' },
+  description: 'Check how a request for a social care assessment is going. A prototype with made-up people.',
+  /* The pages are about people's requests, so search engines are told to stay out. */
   robots: { index: false, follow: false },
+}
+
+export const viewport: Viewport = {
+  themeColor: '#106165',
+  width: 'device-width',
+  initialScale: 1,
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en-GB" className={`${atkinson.variable} ${bricolage.variable}`}>
-      <body>{children}</body>
+    <html lang="en-GB" className="govuk-template">
+      <body className="govuk-template__body">
+        {/* The organisation's colour and, for a private provider, its own look. It is chosen when the page is requested, so it cannot be bundled. See app/theme.css/route.ts. */}
+        {/* eslint-disable-next-line @next/next/no-css-tags */}
+        <link rel="stylesheet" href="/theme.css" />
+        {children}
+      </body>
     </html>
   )
 }

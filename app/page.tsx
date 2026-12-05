@@ -1,71 +1,68 @@
-import Link from 'next/link'
+import { ContactDetails } from '@/components/contact'
+import { Bullets, Details, P, StartButton, Table, WarningText } from '@/components/govuk'
 import { PublicShell } from '@/components/shell'
-import { HelpLine, type Search, one } from '@/components/ui'
-import { demoMode, load } from '@/lib/data'
-import { cleanRef, notFunded } from '@/lib/rules'
+import { SEEDS, refOf } from '@/content/demo'
+import { setup } from '@/lib/page'
+import { showRef } from '@/lib/refs'
+import { demoMode } from '@/lib/service'
 
 export const instant = false
-export const metadata = { title: 'Where is my assessment?' }
 
-export default async function Home({ searchParams }: { searchParams: Search }) {
-  const sp = await searchParams
-  const { t, cases } = await load()
+export async function generateMetadata() {
+  const { t } = await setup()
+  return { title: t('service.name') }
+}
 
-  /*
-   * The form sends the reference to /find, which redirects to the tracker or back here.
-   * Arriving here with a reference in the address therefore means it matched nobody.
-   */
-  const typed = one(sp.ref).slice(0, 20)
-  const known = !!typed && cases.some((c) => c.ref === cleanRef(typed))
-  const error = typed && !known ? t('find.error', { phone: t('team.phone') }) : ''
-  const people = [...cases].sort((a, b) => a.name.localeCompare(b.name))
+/** A few of the made-up people, so anyone trying the prototype can see each kind of page. */
+const TRY = [
+  ['K7MR4QX', 'On the waiting list, and asked if they still need an assessment'],
+  ['HB2T9WN', 'Assessment booked'],
+  ['PX4D7GK', 'Request just received'],
+  ['CZ9F3HS', 'Request closed'],
+] as const
 
+function TestDetails() {
+  const rows = TRY.map(([stem, shows]) => {
+    const seed = SEEDS.find((s) => s.stem === stem)!
+    const [y, m, d] = seed.dob.split('-').map(Number)
+    return [<span className="app-reference" key="r">{showRef(refOf(stem))}</span>, `${d} ${m} ${y}`, shows]
+  })
   return (
-    <PublicShell t={t} words="shared">
-      <main className="person" id="main" tabIndex={-1}>
-        <div className="stack">
-          <h1 className="page-h">{t('find.title')}</h1>
-          <p>{t('find.intro')}</p>
+    <Details summary="Test details for this prototype">
+      <p className="govuk-body">Everyone in this prototype is made up. Use any of these to see what people would see.</p>
+      <Table head={['Reference number', 'Date of birth', 'What you will see']} rows={rows} />
+    </Details>
+  )
+}
+
+export default async function StartPage() {
+  const { t } = await setup()
+  return (
+    <PublicShell>
+      <div className="govuk-grid-row">
+        <div className="govuk-grid-column-two-thirds">
+          <h1 className="govuk-heading-xl">{t('service.name')}</h1>
+          <P text={t('start.intro')} />
+          <Bullets text={t('start.intro.list')} />
+          <P text={t('start.tell')} />
+          <Bullets text={t('start.tell.list')} />
+          <StartButton href="/check">{t('start.button')}</StartButton>
+          {demoMode() ? <TestDetails /> : null}
+
+          <h2 className="govuk-heading-m">{t('start.before.title')}</h2>
+          <P text={t('start.before.need')} />
+          <Bullets text={t('start.before.list')} />
+          <P text={t('start.someoneElse')} />
+
+          <h2 className="govuk-heading-m">{t('start.notShown.title')}</h2>
+          <P text={t('start.notShown.body')} />
+
+          <h2 className="govuk-heading-m">{t('start.other.title')}</h2>
+          <P text={t('start.other.body')} />
+          <ContactDetails t={t} />
+          <WarningText text={t('urgent')} />
         </div>
-        <form action="/find" method="get" className="stack">
-          <label className="field" htmlFor="f-ref">
-            {t('find.label')}
-            <input
-              type="text"
-              id="f-ref"
-              name="ref"
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              placeholder="QL-7H3K"
-              defaultValue={typed}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? 'e-find' : undefined}
-            />
-          </label>
-          {error ? (
-            <p className="err" id="e-find" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <button className="btn" type="submit">
-            {t('find.button')}
-          </button>
-        </form>
-        {demoMode() ? (
-          <section className="panel stack" aria-labelledby="h-demo">
-            <h2 id="h-demo">{t('find.demoTitle')}</h2>
-            <p className="hint">{t('find.demoHint')}</p>
-            {people.map((c) => (
-              <Link key={c.ref} className="pick" href={`/t/${c.ref}`} prefetch={false}>
-                <strong>{c.name}</strong>
-                <span>{c.closed ? (notFunded(c) ? t('stage.notFunded') : t('find.closed')) : t(`stage.${c.stage}`)}</span>
-              </Link>
-            ))}
-          </section>
-        ) : null}
-        <HelpLine t={t} />
-      </main>
+      </div>
     </PublicShell>
   )
 }

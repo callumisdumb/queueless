@@ -7,6 +7,9 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    /* Each test file gets its own process, so each one starts with its own empty databases. */
+    pool: 'forks',
+    env: { QUEUELESS_DB: ':memory:', QUEUELESS_DEMO: 'on', QUEUELESS_URL: 'https://queueless.example', STAFF_PASSCODE: '', SESSION_SECRET: '' },
   },
   resolve: {
     alias: {

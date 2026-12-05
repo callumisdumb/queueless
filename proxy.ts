@@ -1,32 +1,61 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { SESSION_COOKIE, lockOn, safeNext, sessionIsValid } from '@/lib/session'
+import { PERSON_COOKIE, STAFF_COOKIE, STAFF_ONLY, lockOn, newPersonSession, readPersonSession, safeNext, staffSessionValid } from '@/lib/session'
 
 const SIGN_IN = '/staff/sign-in'
 const SIGN_OUT = '/staff/sign-out'
-const STAFF_ONLY = /^\/(staff|link|wording)(\/|$)/
+const PERSON_ONLY = /^\/status(\/|$)/
+
+/** A redirect to a path on this site, keeping the host and port the browser used. */
+function go(request: NextRequest, path: string) {
+  const url = request.nextUrl.clone()
+  const [pathname, query] = path.split('?')
+  url.pathname = pathname
+  url.search = query ? `?${query}` : ''
+  return NextResponse.redirect(url, 307)
+}
+
+const isHttps = (request: NextRequest) =>
+  request.nextUrl.protocol === 'https:' || (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim() === 'https' || process.env.QUEUELESS_SECURE_COOKIES === 'on'
 
 /**
- * Runs before every page. It does two jobs.
+ * Runs before every page. It does three jobs.
  *
- * 1. The staff lock. Someone who is not signed in is sent to the sign-in page with a real redirect, before any
- *    page starts. A redirect made later, from inside a page, needs JavaScript to happen. The pages and the forms
- *    still check the sign-in themselves, so this is the first of two locks and never the only one.
- *
- * 2. A strict Content Security Policy. Each response gets a fresh one-time code (a nonce), and only scripts and
- *    styles carrying it may run, so text injected into a page cannot execute. Next.js adds the nonce to its own
- *    scripts by reading this header.
+ * 1. The staff lock. Someone who is not signed in is sent to the staff sign-in page before any page starts.
+ * 2. The request pages. Someone who has not entered their details is sent to enter them. Someone whose
+ *    20 minutes are up is told they were signed out. Each page they open restarts the 20 minutes.
+ *    The pages and the forms still check for themselves, so this is the first of two locks and never the only one.
+ * 3. A strict Content Security Policy. Each response gets a fresh one-time code (a nonce), and only scripts
+ *    carrying it may run, so text injected into a page cannot run.
  */
 export function proxy(request: NextRequest) {
   const { pathname, search, searchParams } = request.nextUrl
+  const now = Date.now()
+  let refresh: { value: string; maxAge: number } | null = null
+
+  /* Without demo mode the demo case system does not exist, so its pages answer "not found" before anything else runs. */
+  if (process.env.QUEUELESS_DEMO === 'off' && /^\/case-system(\/|$)/.test(pathname)) {
+    return NextResponse.rewrite(new URL('/page-not-found', request.url), { status: 404 })
+  }
 
   if (request.method === 'GET' || request.method === 'HEAD') {
-    const signedIn = !lockOn() || sessionIsValid(request.cookies.get(SESSION_COOKIE)?.value, Date.now())
-    if (pathname === SIGN_IN && signedIn) {
-      return NextResponse.redirect(new URL(safeNext(searchParams.get('next')), request.url), 307)
+    const staff = !lockOn() || staffSessionValid(request.cookies.get(STAFF_COOKIE)?.value, now)
+    if (pathname === SIGN_IN && staff) {
+      return go(request, safeNext(searchParams.get('next')))
     }
-    if (!signedIn && STAFF_ONLY.test(pathname) && pathname !== SIGN_IN && pathname !== SIGN_OUT) {
+    if (!staff && STAFF_ONLY.test(pathname) && pathname !== SIGN_IN && pathname !== SIGN_OUT) {
       const next = safeNext(`${pathname}${search}`)
-      return NextResponse.redirect(new URL(`${SIGN_IN}?next=${encodeURIComponent(next)}`, request.url), 307)
+      return go(request, `${SIGN_IN}?next=${encodeURIComponent(next)}`)
+    }
+
+    if (PERSON_ONLY.test(pathname)) {
+      const session = readPersonSession(request.cookies.get(PERSON_COOKIE)?.value, now)
+      if (session.state === 'expired') {
+        const out = go(request, '/signed-out?timeout=1')
+        out.cookies.delete(PERSON_COOKIE)
+        return out
+      }
+      if (session.state === 'none') return go(request, '/check')
+      refresh = newPersonSession(session.ref, now)
     }
   }
 
@@ -50,13 +79,16 @@ export function proxy(request: NextRequest) {
   headers.set('Content-Security-Policy', policy)
   const response = NextResponse.next({ request: { headers } })
   response.headers.set('Content-Security-Policy', policy)
+  if (refresh) {
+    response.cookies.set(PERSON_COOKIE, refresh.value, { httpOnly: true, sameSite: 'strict', secure: isHttps(request), path: '/', maxAge: refresh.maxAge })
+  }
   return response
 }
 
 export const config = {
   matcher: [
     {
-      source: '/((?!api|_next/static|_next/image|favicon.ico|icon.svg|robots.txt).*)',
+      source: '/((?!api|_next/static|_next/image|favicon.ico|icon.svg|robots.txt|theme.css).*)',
       missing: [
         { type: 'header', key: 'next-router-prefetch' },
         { type: 'header', key: 'purpose', value: 'prefetch' },

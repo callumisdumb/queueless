@@ -16,8 +16,12 @@
 /test-results
 /.tmp
 
-# the database, which holds whatever has been typed into the app
+# the databases and the server's secret key file
 /data
+
+# made from styles/*.scss by `npm run styles`
+/app/main.css
+/app/private.css
 
 # next.js
 /.next/

@@ -1,79 +1,109 @@
-import { readFileSync } from 'node:fs'
+/**
+ * The wording follows the house style, every line the code asks for exists, and the Wording page's checks work.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DEFAULTS, GROUPS, LINK, WORD_KEYS, checkWording, fill, groupOf, makeT, markers } from '@/lib/wording'
+import { parse } from '@/components/markdown'
+import { TEXT_KINDS } from '@/lib/notify'
+import { styleNotes } from '@/lib/style'
+import { CLOSE_REASONS, MESSAGE_KINDS, STAGES, VISIT_KINDS } from '@/lib/types'
+import { DEFAULTS, GROUPS, WORD_KEYS, checkWording, groupOf, isWordKey, lines, makeT } from '@/lib/wording'
+
+const root = path.resolve(__dirname, '..')
+const PAGES = ['privacy', 'cookies', 'accessibility', 'about']
+const pageText = (name: string) => fs.readFileSync(path.join(root, 'content', 'pages', `${name}.md`), 'utf8')
+
+function sourceFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) return sourceFiles(full)
+    return /\.(ts|tsx)$/.test(entry.name) ? [full] : []
+  })
+}
+
+describe('house style', () => {
+  it('every line of wording passes', () => {
+    const failing = WORD_KEYS.flatMap((key) => styleNotes(DEFAULTS[key]).map((note) => `${key}: ${note}`))
+    expect(failing).toEqual([])
+  })
+
+  it('every longer page passes', () => {
+    for (const name of PAGES) {
+      const blocks = parse(pageText(name), { team: 'Team', org: 'Org', phone: '01632 960 418', hours: 'Monday to Friday, 9am to 5pm', email: 'a@b.example', service: 'Service', retention: 28 })
+      const text = blocks
+        .flatMap((b) => ('text' in b ? [b.text] : 'items' in b ? b.items : [...b.head, ...b.rows.flat()]))
+        .join('\n')
+      expect(styleNotes(text), name).toEqual([])
+    }
+  })
+
+  it('catches the things it is meant to catch', () => {
+    expect(styleNotes('You can’t do that.')).not.toEqual([])
+    expect(styleNotes('Please click here.')).toHaveLength(2)
+    expect(styleNotes('Open 9:00am to 5pm – call us')).toHaveLength(2)
+    expect(styleNotes('Come on the 1st of May!')).toHaveLength(2)
+    expect(styleNotes('This sentence is far too long because it keeps going and going with more and more words until nobody can follow what it is trying to say at all.')).toHaveLength(1)
+  })
+})
 
 describe('the wording file', () => {
-  it('has something for every key', () => {
-    for (const key of WORD_KEYS) expect(DEFAULTS[key].trim(), key).not.toBe('')
+  it('has every line the pages build from parts', () => {
+    const wanted = [
+      ...STAGES.map((s) => `step.${s}`),
+      ...STAGES.map((s) => `status.${s}.title`),
+      ...['received', 'allocated', 'assessed'].map((s) => `status.${s}.body`),
+      ...VISIT_KINDS.map((k) => `visit.${k}`),
+      ...MESSAGE_KINDS.flatMap((k) => [`sent.${k}`, `done.${k}.heading`, `done.${k}.body`]),
+      ...TEXT_KINDS.map((k) => `sms.${k}`),
+    ]
+    expect(CLOSE_REASONS).toHaveLength(6)
+    for (const key of wanted) expect(isWordKey(key), key).toBe(true)
   })
 
-  it('puts every key in a group on purpose, not by falling through', () => {
-    for (const key of WORD_KEYS) {
-      const group = GROUPS.find((g) => g.prefixes.some((p) => key.startsWith(p)))
-      expect(group, `${key} has no group`).toBeDefined()
-      expect(groupOf(key).id).toBe(group!.id)
+  it('has every line the code asks for by name', () => {
+    const asked = new Set<string>()
+    for (const file of [...sourceFiles(path.join(root, 'app')), ...sourceFiles(path.join(root, 'components')), ...sourceFiles(path.join(root, 'lib'))]) {
+      for (const m of fs.readFileSync(file, 'utf8').matchAll(/\bt\('([a-zA-Z][\w.-]*)'/g)) asked.add(m[1])
     }
+    expect(asked.size).toBeGreaterThan(50)
+    for (const key of asked) expect(isWordKey(key), key).toBe(true)
   })
 
-  it('uses plain punctuation: no em dashes or en dashes', () => {
-    const raw = readFileSync(new URL('../content/wording.json', import.meta.url), 'utf8')
-    expect(raw).not.toMatch(/[–—]/)
+  it('fills in the team details in any line', () => {
+    const t = makeT({ 'team.phone': '01632 960 001' })
+    expect(t('check.locked.call')).toContain('01632 960 001')
+    expect(t('status.caption', { ref: 'AB12 CD34' })).toBe('Reference AB12 CD34')
   })
 
-  it('only links to https addresses', () => {
-    for (const key of WORD_KEYS) {
-      if (DEFAULTS[key].includes('](')) expect([...DEFAULTS[key].matchAll(LINK)].length, key).toBeGreaterThan(0)
-    }
+  it('puts every line in a group, and no group is a dumping ground', () => {
+    for (const g of GROUPS) expect(WORD_KEYS.filter((k) => groupOf(k).id === g.id).length, g.id).toBeGreaterThan(0)
+    expect(WORD_KEYS.filter((k) => groupOf(k).id === 'shared').length).toBeLessThan(20)
   })
 
-  it('keeps every text message short enough to be read on a phone', () => {
-    for (const key of WORD_KEYS.filter((k) => k.startsWith('sms.'))) expect(DEFAULTS[key].length, key).toBeLessThanOrEqual(200)
+  it('writes lists one item per line', () => {
+    expect(lines(DEFAULTS['start.intro.list'])).toHaveLength(4)
   })
 })
 
-describe('filling in the blanks', () => {
-  it('swaps markers for values', () => {
-    expect(fill('Hello {first}. {need}.', { first: 'Moira', need: 'Help with meals' })).toBe('Hello Moira. Help with meals.')
+describe('checking a change on the Wording page', () => {
+  it('accepts a good change', () => {
+    expect(checkWording('status.caption', 'Your reference is {ref}')).toBeNull()
+    expect(checkWording('urgent', 'Call {phone} or 999 in an emergency.')).toBeNull()
+    expect(checkWording('start.intro.list', 'one\ntwo')).toBeNull()
   })
-  it('leaves a marker alone when there is nothing to put in it', () => {
-    expect(fill('Call {phone}')).toBe('Call {phone}')
-  })
-  it('lists the markers a line uses', () => {
-    expect(markers('{b} then {a} then {b}')).toEqual(['a', 'b'])
-  })
-  it('uses an override when there is one', () => {
-    const t = makeT({ 'find.button': 'Look it up' })
-    expect(t('find.button')).toBe('Look it up')
-    expect(t('find.label')).toBe(DEFAULTS['find.label'])
-  })
-})
 
-describe('checking a change to the wording', () => {
-  it('accepts a straight rewording', () => {
-    expect(checkWording('find.button', 'Look up my request')).toBeNull()
+  it('keeps the markers the page fills in', () => {
+    expect(checkWording('status.caption', 'Your reference')).toMatch(/Keep \{ref\}/)
+    expect(checkWording('urgent', 'Call {nobody}')).toMatch(/Take out \{nobody\}/)
   })
-  it('refuses an empty line', () => {
-    expect(checkWording('find.button', '   ')).toMatch(/Write something/)
-    expect(checkWording('find.button', '')).toMatch(/Write something/)
-  })
-  it('checks every link in a line, not just the first', () => {
-    const good = 'See [the guide](https://example.org/guide) and [the form](https://example.org/form).'
-    expect(checkWording('help.carer', good)).toBeNull()
-    expect(checkWording('help.carer', 'See [the guide](https://example.org/guide) and [the form](http://example.org/form).')).toMatch(/Write a link as/)
-    expect(checkWording('help.carer', 'See [the guide](https://example.org/guide) and [this](javascript:void(0)).')).toMatch(/Write a link as/)
-  })
-  it('refuses a line that drops a marker the page fills in', () => {
-    expect(checkWording('sms.booked', 'Queueless: you are booked in with {assessor}. {link}')).toMatch(/\{when\}/)
-  })
-  it('refuses a marker the page cannot fill', () => {
-    expect(checkWording('find.button', 'Find {name}')).toMatch(/Take out \{name\}/)
-  })
-  it('refuses angle brackets and links that are not https', () => {
-    expect(checkWording('help.carer', '<b>Ask</b>')).toMatch(/Leave out/)
-    expect(checkWording('help.carer', 'See [this](http://example.org)')).toMatch(/https/)
-    expect(checkWording('help.carer', 'See [this](https://example.org)')).toBeNull()
-  })
-  it('refuses a line that is far too long', () => {
-    expect(checkWording('find.intro', 'x'.repeat(601))).toMatch(/under 600/)
+
+  it('refuses empty lines, code and broken links', () => {
+    expect(checkWording('urgent', '   ')).toMatch(/cannot be empty/)
+    expect(checkWording('urgent', 'Call <b>999</b>')).toMatch(/< and >/)
+    expect(checkWording('urgent', 'Call [us](http://example.com)')).toMatch(/Write a link/)
+    expect(checkWording('urgent', 'Call [us](javascript:alert(1))')).toMatch(/Write a link/)
+    expect(checkWording('urgent', 'See [contact](/contact)')).toBeNull()
+    expect(checkWording('urgent', 'one\ntwo')).toMatch(/one line/)
   })
 })

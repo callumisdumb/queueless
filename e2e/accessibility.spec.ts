@@ -1,125 +1,112 @@
 /**
- * Automated accessibility checks on every screen, in light and dark, plus reflow and keyboard checks.
- * Automated checks find only some problems. They do not replace testing with people who use assistive technology.
+ * Automated accessibility checks with axe, against WCAG 2.2 A and AA, on every kind of page and state,
+ * plus checks axe cannot make: small screens, the keyboard, and focus after an error.
  */
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { WHO, expect, notice, resetDemo, test } from './fixtures'
-
-const SCREENS: [name: string, path: string][] = [
-  ['the finder', '/'],
-  ['the finder with an error', '/?ref=QL-0000'],
-  ['a tracker with a check-in', `/t/${WHO.onTheList}`],
-  ['a tracker with a booked visit', `/t/${WHO.booked}`],
-  ['a tracker after a decision not to fund', `/t/${WHO.notFunded}`],
-  ['a tracker once support has started', `/t/${WHO.started}`],
-  ['a tracker for a reference nobody has', '/t/QL-0000'],
-  ['the change form', `/t/${WHO.onTheList}/change`],
-  ['the change form with an error', `/t/${WHO.onTheList}/change?err=empty`],
-  ['the stop page', `/t/${WHO.onTheList}/stop`],
-  ['the get-ready form', `/t/${WHO.onTheList}/ready`],
-  ['the get-ready form with an error', `/t/${WHO.onTheList}/ready?err=empty`],
-  ['the staff queue', '/staff'],
-  ['the staff queue with the list tools open', '/staff?tools=1'],
-  ['a record with a reported change', `/staff?case=${WHO.changed}`],
-  ['a record at the outcome step', `/staff?case=${WHO.bookedCritical}`],
-  ['a record with a priority error', `/staff?case=${WHO.assigned}&err=why&band=substantial`],
-  ['a record with a request to stop', `/staff?case=${WHO.mayStop}`],
-  ['a closed record', `/staff?case=${WHO.notFunded}`],
-  ['the link page', '/link'],
-  ['the wording page', '/wording'],
-  ['the wording page for text messages', '/wording?g=texts'],
-  ['the wording page with a refused change', '/wording?g=ticket&edit=ticket.hello&draft=Hello%20there.'],
-  ['the standards page', '/standards'],
-]
-
-/** Opens every fold on the page so the checks see what is inside. */
-async function openEverything(page: Page) {
-  await page.evaluate(() => {
-    for (const fold of document.querySelectorAll('details')) fold.open = true
-  })
-}
-
-async function violations(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
-  return results.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) ${v.nodes[0]?.target.join(' ')}`)
-}
+import { WHO, errorSummary, expect, expect404, resetDemo, signIn, test } from './fixtures'
+import { OPEN_URL } from './settings'
 
 test.beforeAll(async ({ browser }) => {
-  const page = await browser.newPage()
+  const page = await browser.newPage({ baseURL: OPEN_URL })
   await resetDemo(page)
   await page.close()
 })
 
-for (const scheme of ['light', 'dark'] as const) {
-  test.describe(`in ${scheme} mode`, () => {
-    test.use({ colorScheme: scheme })
-    for (const [name, path] of SCREENS) {
-      test(`${name} passes the automated accessibility checks`, async ({ page }) => {
-        await page.goto(path)
-        await openEverything(page)
-        expect(await violations(page)).toEqual([])
-      })
-    }
-  })
+/*
+ * The "region" best-practice rule is left out on purpose. GOV.UK places the phase banner and the back link outside
+ * the landmarks, so that the skip link jumps past them, and this service follows that guidance.
+ */
+async function axe(page: Page, label: string) {
+  await expect(page).toHaveTitle(/\S/)
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).disableRules(['region']).analyze()
+  const found = results.violations.map((v) => `${label}: ${v.id} (${v.nodes.length}) ${v.help}`)
+  expect(found).toEqual([])
 }
 
-test.describe('on a small screen', () => {
-  test.use({ viewport: { width: 320, height: 640 } })
-  for (const [name, path] of SCREENS) {
-    test(`${name} fits a 320 pixel screen without scrolling sideways`, async ({ page }) => {
-      await page.goto(path)
-      await openEverything(page)
-      const width = await page.evaluate(() => document.documentElement.scrollWidth)
-      expect(width).toBeLessThanOrEqual(320)
-    })
+const PUBLIC = ['/', '/check', '/check/locked', '/signed-out', '/signed-out?timeout=1', '/contact', '/accessibility', '/privacy', '/cookies', '/about', '/no-such-page']
+const STAFF = ['/staff', '/staff/wording', '/staff/wording?g=texts', '/staff/connection', '/staff/sign-in', '/case-system', `/case-system/${WHO.waiting.id}`, `/case-system/${WHO.booked.id}`]
+
+test('public pages', async ({ page, problems }) => {
+  for (const path of PUBLIC) {
+    await page.goto(path)
+    await axe(page, path)
+  }
+  expect404(problems, '/no-such-page')
+})
+
+test('request pages at every stage', async ({ page }) => {
+  for (const p of [WHO.waiting, WHO.booked, WHO.received, WHO.allocated, WHO.assessed, WHO.closed, WHO.answered]) {
+    await signIn(page, p)
+    await axe(page, `status for ${p.name}`)
+  }
+  await signIn(page, WHO.waiting)
+  for (const path of ['/status/still-needed', '/status/changed', '/status/no-longer-needed']) {
+    await page.goto(path)
+    await axe(page, path)
   }
 })
 
-/** Presses Tab until the given control has the focus, the way a keyboard user would reach it. */
-async function tabTo(page: Page, control: ReturnType<Page['locator']>) {
-  for (let presses = 0; presses < 80; presses++) {
-    await page.keyboard.press('Tab')
-    if (await control.evaluate((el) => el === document.activeElement)) return
+test('pages showing errors', async ({ page }) => {
+  await page.goto('/check')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(errorSummary(page)).toBeVisible()
+  await axe(page, '/check with errors')
+
+  await signIn(page, WHO.waiting)
+  await page.goto('/status/changed')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  await expect(errorSummary(page)).toBeVisible()
+  await axe(page, '/status/changed with errors')
+
+  await page.goto('/status/still-needed')
+  await page.getByRole('button', { name: 'Send answer' }).click()
+  await expect(errorSummary(page)).toBeVisible()
+  await axe(page, '/status/still-needed with errors')
+})
+
+test('staff pages and the demo case system', async ({ page }) => {
+  for (const path of STAFF) {
+    await page.goto(path)
+    await axe(page, path)
   }
-  throw new Error('The control was never reached with the Tab key.')
-}
+})
 
-test.describe('with a keyboard alone', () => {
-  test('the first stop is a link that skips to the main content', async ({ page }) => {
-    await page.goto('/staff')
-    await page.keyboard.press('Tab')
-    const skip = page.locator(':focus')
-    await expect(skip).toHaveText('Skip to the main content')
-    await expect(skip).toBeInViewport()
-    await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/#main$/)
-  })
+test('the error summary takes focus, so screen readers announce it', async ({ page }) => {
+  await page.goto('/check')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(errorSummary(page)).toBeFocused()
+})
 
-  test('a person can find their request and answer a check-in', async ({ page }) => {
-    await resetDemo(page)
-    await page.goto('/')
-    await tabTo(page, page.getByLabel('Reference'))
-    await page.keyboard.type('ql-7h3k')
-    await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/\/t\/QL-7H3K$/)
+test('the first thing the keyboard reaches is the skip link, and it moves to the content', async ({ page }) => {
+  await page.goto('/check')
+  await page.keyboard.press('Tab')
+  const skip = page.getByRole('link', { name: 'Skip to main content' })
+  await expect(skip).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#main-content')).toBeFocused()
+})
 
-    await tabTo(page, page.getByRole('button', { name: 'Yes, I still need it' }))
-    await page.keyboard.press('Enter')
-    await expect(notice(page)).toHaveText('Thanks. You stay on the list.')
-  })
+test('pages fit a 320 pixel wide screen without sideways scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const fits = async (label: string) => {
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth)
+    expect(wide, label).toBeLessThanOrEqual(320)
+  }
+  for (const path of ['/', '/check', '/contact', '/privacy', '/cookies']) {
+    await page.goto(path)
+    await fits(path)
+  }
+  await signIn(page, WHO.booked)
+  await fits('/status')
+  await page.goto('/status/changed')
+  await fits('/status/changed')
+})
 
-  test('every kind of control shows where the focus is', async ({ page }) => {
-    await page.goto(`/t/${WHO.booked}`)
-    const controls = [page.getByRole('link', { name: 'Change my answers' }), page.getByRole('link', { name: "I can't make this time" }), page.getByText('Help while you wait')]
-    for (const control of controls) {
-      await tabTo(page, control)
-      const ring = await control.evaluate((el) => {
-        const style = getComputedStyle(el)
-        return { style: style.outlineStyle, width: parseFloat(style.outlineWidth) }
-      })
-      expect(ring.style, 'a visible focus ring').not.toBe('none')
-      expect(ring.width).toBeGreaterThanOrEqual(2)
-    }
-  })
+test('the character count tells people how many characters are left', async ({ page }) => {
+  await signIn(page, WHO.booked)
+  await page.goto('/status/changed')
+  await page.getByLabel('What has changed?').fill('Twelve chars')
+  await expect(page.locator('.govuk-character-count__message[aria-hidden="true"]')).toHaveText('You have 488 characters remaining')
+  await expect(page.locator('.govuk-character-count__sr-status')).toHaveText('You have 488 characters remaining')
 })

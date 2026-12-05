@@ -1,152 +1,223 @@
+/**
+ * The frame around every page: skip link, header, service navigation, prototype banner, footer.
+ *
+ * The header is GOV.UK Frontend's generic header, which is for services that are not on GOV.UK.
+ * It carries the partnership's own mark and name, never the crown or the GOV.UK name.
+ */
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { resetDemo } from '@/app/actions'
-import { isStaff, lockOn } from '@/lib/auth'
-import { demoMode } from '@/lib/data'
+import { lockOn, personRef } from '@/lib/auth'
+import { demoMode, words } from '@/lib/service'
 import type { T } from '@/lib/wording'
-import { Fresh } from './client'
-import { Words } from './ui'
+import { Words } from './govuk'
 
-/** The first thing on every page for anyone using a keyboard: a way past the header. */
-function Skip({ t }: { t: T }) {
+function Mark() {
   return (
-    <a className="skip" href="#main">
+    <svg className="app-header__mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+      <rect x="2" y="2" width="32" height="32" rx="9" fill="none" stroke="currentColor" strokeWidth="3" />
+      <path d="M7 25c3.5-4 7-4 11 0s7.5 4 11 0" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      <path d="M9 17l5.5-6 4.5 4.5 3-3L27 17" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function SkipLink({ t }: { t: T }) {
+  return (
+    <a href="#main-content" className="govuk-skip-link" data-module="govuk-skip-link">
       {t('skip')}
     </a>
   )
 }
 
-function Mark({ href }: { href: string }) {
+function Header({ name, href = '/', className = 'app-header' }: { name: string; href?: string; className?: string }) {
   return (
-    <Link className="mark" href={href} prefetch={false}>
-      <i aria-hidden="true" />
-      Queueless
-    </Link>
-  )
-}
-
-/**
- * The frame around every page the public sees: the name, and in demo mode the warning strip.
- * Staff also get a link to the lines of wording used on the page they are looking at.
- */
-export async function PublicShell({ t, words, signIn = false, children }: { t: T; words?: string; signIn?: boolean; children: ReactNode }) {
-  const staff = await isStaff()
-  return (
-    <Fresh empty={signIn}>
-      <Skip t={t} />
-      <header>
-        <div className="bar">
-          <Mark href="/" />
-        </div>
-        {demoMode() || staff ? (
-          <div className="demo sub">
-            {demoMode() ? <span>{t('banner.demo')}</span> : null}
-            {staff ? (
-              <Link href="/staff" prefetch={false}>
-                Staff side
-              </Link>
-            ) : null}
-            {staff && words ? (
-              <Link href={`/wording?g=${words}`} prefetch={false}>
-                Change the wording on this page
-              </Link>
-            ) : null}
-          </div>
-        ) : null}
-      </header>
-      {children}
-      <About t={t} canReset={false} />
-    </Fresh>
-  )
-}
-
-export type StaffTab = 'queue' | 'link' | 'wording' | 'standards'
-const TABS: [StaffTab, string, string][] = [
-  ['queue', '/staff', 'Queue'],
-  ['link', '/link', 'Link'],
-  ['wording', '/wording', 'Wording'],
-  ['standards', '/standards', 'Standards'],
-]
-
-/** The frame around the staff pages. `owed` is how many things are waiting to be copied into the case system. */
-export function StaffShell({ t, active, owed, signedIn = true, children }: { t: T; active: StaffTab; owed: number; signedIn?: boolean; children: ReactNode }) {
-  return (
-    <Fresh>
-      <Skip t={t} />
-      <header>
-        <div className="bar">
-          <Mark href="/staff" />
-          <nav className="switch" aria-label="Staff pages">
-            {TABS.map(([id, href, label]) => (
-              <Link key={id} href={href} prefetch={false} aria-current={active === id ? 'page' : undefined}>
-                {label}
-                {id === 'link' && owed > 0 ? (
-                  <>
-                    <span className="count" aria-hidden="true">
-                      {owed}
-                    </span>
-                    <span className="vh">, {owed} to record</span>
-                  </>
-                ) : null}
-              </Link>
-            ))}
-          </nav>
-        </div>
-        <div className="demo sub">
-          {demoMode() ? <span>{t('banner.demo')}</span> : null}
-          <Link href="/" prefetch={false}>
-            Person side
+    <header className={`govuk-generic-header ${className}`}>
+      <div className="govuk-generic-header__container govuk-width-container">
+        <div className="govuk-generic-header__logo">
+          <Link href={href} prefetch={false} className="govuk-generic-header__homepage-link">
+            <Mark />
+            <span className="app-header__name">{name}</span>
           </Link>
-          {lockOn() ? (
-            signedIn ? (
-              /* A plain form to a plain address, so signing out loads a whole new page and nothing of the staff pages stays in memory. */
-              <form action="/staff/sign-out" method="post">
-                <button type="submit">Sign out</button>
-              </form>
-            ) : (
-              <Link href="/staff/sign-in" prefetch={false}>
-                Staff sign-in
-              </Link>
-            )
-          ) : (
-            <span>Staff pages are open. Set a passcode before real use.</span>
-          )}
         </div>
-      </header>
-      {children}
-      <About t={t} canReset={signedIn} />
-    </Fresh>
+      </div>
+    </header>
   )
 }
 
-/** What is real and what is pretend. Only shown in demo mode. The words are in the wording file under "about". */
-function About({ t, canReset }: { t: T; canReset: boolean }) {
-  if (!demoMode()) return null
+type NavItem = { href: string; label: string; active?: boolean } | { form: string; label: string }
+
+function ServiceNav({ name, href, items, label = 'Menu' }: { name: string; href: string; items: NavItem[]; label?: string }) {
   return (
-    <footer className="about">
-      <details>
-        <summary>{t('about.title')}</summary>
-        <div className="stack">
-          <p>{t('about.working')}</p>
-          <p>{t('about.pretend', { org: t('team.org') })}</p>
-          <p>
-            <Words text={t('about.why')} />
-          </p>
-          <p>{t('about.saved')}</p>
-          {canReset ? (
-            <form action={resetDemo} className="stack">
-              <p>
-                <strong>Reset puts the starting people, rules and case system back for everyone.</strong> Changes to wording are kept.
-              </p>
-              <div className="rowgap">
-                <button type="submit" className="btn quiet small">
-                  Reset the demo data
-                </button>
-              </div>
-            </form>
+    <section aria-label="Service information" className="govuk-service-navigation" data-module="govuk-service-navigation">
+      <div className="govuk-width-container">
+        <div className="govuk-service-navigation__container">
+          <span className="govuk-service-navigation__service-name">
+            <Link href={href} prefetch={false} className="govuk-service-navigation__link">
+              {name}
+            </Link>
+          </span>
+          {items.length ? (
+            <nav aria-label={label} className="govuk-service-navigation__wrapper">
+              <ul className="govuk-service-navigation__list" id="navigation">
+                {items.map((item) =>
+                  'form' in item ? (
+                    <li className="govuk-service-navigation__item" key={item.label}>
+                      <form method="post" action={item.form} className="app-service-nav-form">
+                        <button type="submit" className="app-button-link">
+                          {item.label}
+                        </button>
+                      </form>
+                    </li>
+                  ) : (
+                    <li className={`govuk-service-navigation__item${item.active ? ' govuk-service-navigation__item--active' : ''}`} key={item.href}>
+                      <Link className="govuk-service-navigation__link" href={item.href} prefetch={false} aria-current={item.active ? 'page' : undefined}>
+                        {item.active ? <strong className="govuk-service-navigation__active-fallback">{item.label}</strong> : item.label}
+                      </Link>
+                    </li>
+                  ),
+                )}
+              </ul>
+            </nav>
           ) : null}
         </div>
-      </details>
+      </div>
+    </section>
+  )
+}
+
+function PhaseBanner({ t }: { t: T }) {
+  return (
+    <div className="govuk-phase-banner">
+      <p className="govuk-phase-banner__content">
+        <strong className="govuk-tag govuk-phase-banner__content__tag">Prototype</strong>
+        <span className="govuk-phase-banner__text">
+          {t('phase.text')}{' '}
+          <Link className="govuk-link" href="/about" prefetch={false}>
+            {t('phase.link')}
+          </Link>
+          .
+        </span>
+      </p>
+    </div>
+  )
+}
+
+function Footer({ t }: { t: T }) {
+  const links: [string, string][] = [
+    ['/contact', 'Contact'],
+    ['/accessibility', 'Accessibility statement'],
+    ['/privacy', 'Privacy'],
+    ['/cookies', 'Cookies'],
+    ['/about', 'About this prototype'],
+  ]
+  return (
+    <footer className="app-footer">
+      <div className="govuk-width-container">
+        <h2 className="govuk-visually-hidden">Support links</h2>
+        <ul className="app-footer__list">
+          {links.map(([href, label]) => (
+            <li key={href}>
+              <Link className="govuk-link" href={href} prefetch={false}>
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <p className="app-footer__meta">{t('team.org')} is made up for this prototype. It is not a real organisation.</p>
+        <p className="app-footer__meta">
+          Built with <a className="govuk-link" href="https://frontend.design-system.service.gov.uk/">GOV.UK Frontend</a>, which is open source under the MIT licence.
+        </p>
+      </div>
     </footer>
+  )
+}
+
+function Main({ children, back }: { children: ReactNode; back?: ReactNode }) {
+  return (
+    <>
+      {back}
+      <main className="govuk-main-wrapper" id="main-content" tabIndex={-1}>
+        {children}
+      </main>
+    </>
+  )
+}
+
+/** Pages for the public. Shows "Your request" and "Sign out" once someone has entered their details. */
+export async function PublicShell({ children, back, active }: { children: ReactNode; back?: ReactNode; active?: 'request' }) {
+  const { t } = words()
+  const ref = await personRef()
+  const items: NavItem[] = ref
+    ? [
+        { href: '/status', label: t('yourRequest'), active: active === 'request' },
+        { form: '/sign-out', label: t('signOut') },
+      ]
+    : []
+  return (
+    <>
+      <SkipLink t={t} />
+      <Header name={t('team.org')} />
+      <ServiceNav name={t('service.name')} href="/" items={items} />
+      <div className="govuk-width-container">
+        {demoMode() ? <PhaseBanner t={t} /> : null}
+        <Main back={back}>{children}</Main>
+      </div>
+      <Footer t={t} />
+    </>
+  )
+}
+
+export type StaffPage = 'home' | 'wording' | 'connection' | 'case-system'
+
+/** Pages for staff. They show no personal information: only the wording, the connection and totals. */
+export function StaffShell({ children, active, back }: { children: ReactNode; active?: StaffPage; back?: ReactNode }) {
+  const { t } = words()
+  const items: NavItem[] = [
+    { href: '/staff', label: 'Staff home', active: active === 'home' },
+    { href: '/staff/wording', label: 'Wording', active: active === 'wording' },
+    { href: '/staff/connection', label: 'Connection', active: active === 'connection' },
+    ...(demoMode() ? [{ href: '/case-system', label: 'Demo case system' }] : []),
+    ...(lockOn() ? [{ form: '/staff/sign-out', label: 'Sign out' }] : []),
+  ]
+  return (
+    <>
+      <SkipLink t={t} />
+      <Header name={t('team.org')} href="/staff" />
+      <ServiceNav name="Queueless staff pages" href="/staff" items={items} label="Staff menu" />
+      <div className="govuk-width-container">
+        {demoMode() ? <PhaseBanner t={t} /> : null}
+        <Main back={back}>{children}</Main>
+      </div>
+      <Footer t={t} />
+    </>
+  )
+}
+
+/** The demo case system. It looks different on purpose, because it is a different system. */
+export function CaseSystemShell({ children, back }: { children: ReactNode; back?: ReactNode }) {
+  const { t } = words()
+  return (
+    <>
+      <SkipLink t={t} />
+      <div className="app-cs-strip">
+        <div className="govuk-width-container">
+          Demo case system. It stands in for a council system such as Eclipse, CareFirst or Liquidlogic. Everyone in it is made up.{' '}
+          <Link href="/staff" prefetch={false}>
+            Back to the Queueless staff pages
+          </Link>
+        </div>
+      </div>
+      <Header name="Demo case system" href="/case-system" className="app-cs-header" />
+      <div className="govuk-width-container">
+        <Main back={back}>{children}</Main>
+      </div>
+      <footer className="app-footer">
+        <div className="govuk-width-container">
+          <p className="app-footer__meta">
+            <Words text="This screen is not part of Queueless. In a real council, staff would do all of this in their own case system, and Queueless would only see what the connector allows." />
+          </p>
+        </div>
+      </footer>
+    </>
   )
 }

@@ -1,41 +1,45 @@
-import { redirect } from 'next/navigation'
-import { signIn } from '@/app/actions'
-import { CleanStart } from '@/components/client'
-import { PublicShell } from '@/components/shell'
-import { Notice, type Search, one } from '@/components/ui'
-import { isStaff, lockOn, safeNext } from '@/lib/auth'
-import { load } from '@/lib/data'
-import { STAFF_ERRORS } from '@/lib/notices'
+import { staffSignInAction } from '@/app/actions/staff'
+import { CleanStart, Fresh } from '@/components/client'
+import { Button, ErrorSummary, NotificationBanner, P, TextInput } from '@/components/govuk'
+import { StaffShell } from '@/components/shell'
+import { readFlash } from '@/lib/flash'
+import { type Search, one, pageTitle, setup } from '@/lib/page'
+import { safeNext } from '@/lib/session'
 
 export const instant = false
-export const metadata = { title: 'Staff sign-in' }
 
-export default async function SignInPage({ searchParams }: { searchParams: Search }) {
+export async function generateMetadata() {
+  const { t } = await setup()
+  const flash = await readFlash('staff-sign-in')
+  return { title: pageTitle(t, 'Sign in to the staff pages', !!flash?.errors.length) }
+}
+
+export default async function StaffSignInPage({ searchParams }: { searchParams: Search }) {
+  const { t } = await setup()
   const sp = await searchParams
-  const next = safeNext(one(sp.next))
-  if (!lockOn() || (await isStaff())) redirect(next)
-  const { t } = await load()
-  const err = one(sp.err)
-  const problem = err === 'wrong' || err === 'locked' ? STAFF_ERRORS[err] : ''
-
+  const flash = await readFlash('staff-sign-in')
   return (
-    <PublicShell t={t} signIn>
-      <main className="signin" id="main" tabIndex={-1}>
-        <h1 className="page-h">Staff sign-in</h1>
-        {problem ? <Notice bad>{problem}</Notice> : null}
-        <form action={signIn} className="stack">
-          <input type="hidden" name="next" value={next} />
-          <label className="field" htmlFor="passcode">
-            Passcode
-            <input type="password" id="passcode" name="passcode" autoComplete="current-password" required aria-invalid={problem ? true : undefined} />
-          </label>
-          <button type="submit" className="btn">
-            Sign in
-          </button>
-        </form>
-        <p className="hint">This page is for the team. If you are waiting for an assessment, go back and enter your reference.</p>
-      </main>
+    <StaffShell>
       <CleanStart />
-    </PublicShell>
+      <Fresh empty>
+        <div className="govuk-grid-row">
+          <div className="govuk-grid-column-two-thirds">
+            {one(sp.out) === '1' ? (
+              <NotificationBanner title="Success" success>
+                <h3 className="govuk-notification-banner__heading">You have signed out of the staff pages</h3>
+              </NotificationBanner>
+            ) : null}
+            <ErrorSummary title={t('errorTitle')} errors={flash?.errors ?? []} />
+            <h1 className="govuk-heading-l">Sign in to the staff pages</h1>
+            <P text="These pages are for the team. They let you change the wording people see and check the connection to the case system." />
+            <form action={staffSignInAction} noValidate>
+              <input type="hidden" name="next" value={safeNext(one(sp.next))} />
+              <TextInput id="passcode" label="Passcode" type="password" width={20} size="s" error={flash?.errors[0]?.text} errorPrefix={t('errorPrefix')} autoComplete="current-password" spellCheck={false} />
+              <Button>Sign in</Button>
+            </form>
+          </div>
+        </div>
+      </Fresh>
+    </StaffShell>
   )
 }

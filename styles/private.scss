@@ -1,0 +1,108 @@
+/*
+ * The private-provider look. It loads after main.css when QUEUELESS_SECTOR=private, and changes the look only:
+ * every component keeps the same markup, behaviour and accessibility as in the public look.
+ *
+ * The aim is that nobody could take a care company's service for a council's. The GOV.UK Service Manual asks
+ * any service that is not on GOV.UK not to suggest it is an official government site. So this look moves away
+ * from the GOV.UK feel: a different typeface, a white header, buttons in the provider's own colour, rounded corners.
+ */
+
+:root {
+  --app-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --app-brand-dark: color-mix(in srgb, var(--govuk-brand-colour) 75%, #000000);
+  --govuk-template-background-colour: #f5f5f3;
+  --govuk-surface-background-colour: #ffffff;
+  --govuk-surface-border-colour: #d6d6d2;
+}
+
+/* Every GOV.UK class sets its own typeface, so the provider's typeface is set the same way, one level stronger. */
+html.govuk-template,
+.govuk-template__body,
+[class*="govuk-"],
+[class*="app-"] {
+  font-family: var(--app-font);
+}
+
+/* A white header with the provider's colour as text and a thick line underneath. */
+.app-header {
+  --govuk-text-colour: var(--govuk-brand-colour);
+  border-bottom: 6px solid var(--govuk-brand-colour);
+  background: #ffffff;
+}
+
+.govuk-service-navigation {
+  border-bottom-color: #d6d6d2;
+  background: #ffffff;
+}
+
+/* Buttons in the provider's colour. The focus style stays as GOV.UK Frontend draws it, because it is built for accessibility. */
+.govuk-button {
+  border-radius: 6px;
+  background-color: var(--govuk-brand-colour);
+  box-shadow: 0 2px 0 var(--app-brand-dark);
+}
+
+.govuk-button:hover {
+  background-color: var(--app-brand-dark);
+}
+
+.govuk-button:active {
+  background-color: var(--app-brand-dark);
+}
+
+.govuk-button--secondary {
+  background-color: #ebebe8;
+  box-shadow: 0 2px 0 #8c8c87;
+}
+
+.govuk-button--secondary:hover,
+.govuk-button--secondary:active {
+  background-color: #d9d9d5;
+}
+
+.govuk-button--warning {
+  background-color: #b3261e;
+  box-shadow: 0 2px 0 #5c130f;
+}
+
+.govuk-button--warning:hover,
+.govuk-button--warning:active {
+  background-color: #8c1d17;
+}
+
+.govuk-button:focus:not(:active):not(:hover) {
+  border-radius: 6px;
+}
+
+.govuk-input,
+.govuk-textarea,
+.govuk-select {
+  border-radius: 4px;
+}
+
+.govuk-error-summary,
+.govuk-notification-banner,
+.govuk-inset-text,
+.app-stats li,
+.app-cs-held,
+.app-cs-sent {
+  border-radius: 8px;
+}
+
+.govuk-notification-banner {
+  overflow: hidden;
+}
+
+.govuk-tag {
+  border-radius: 999px;
+}
+
+.app-progress__step--done::after,
+.app-progress__step--current::after {
+  border-color: var(--govuk-brand-colour);
+}
+
+.app-footer {
+  border-top-color: var(--govuk-brand-colour);
+  background: #f5f5f3;
+}

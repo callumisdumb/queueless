@@ -2,7 +2,7 @@ name: Checks
 
 # Runs everything on each pull request and on each change to main:
 # lint, types, unit tests, a production build, then the browser tests
-# (with JavaScript, without it, and with the staff pages locked).
+# (with JavaScript, without it, with the staff pages locked, and set up as a private provider with demo mode off).
 
 on:
   pull_request:
