@@ -1,0 +1,27 @@
+# Opens a pull request each week when a dependency has a new version.
+# Next.js and React had critical security fixes in 2026, so these are worth merging promptly once the checks pass.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      next-and-react:
+        patterns:
+          - next
+          - eslint-config-next
+          - react
+          - react-dom
+          - '@types/react'
+          - '@types/react-dom'
+      testing:
+        patterns:
+          - vitest
+          - '@playwright/test'
+          - '@axe-core/playwright'
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
