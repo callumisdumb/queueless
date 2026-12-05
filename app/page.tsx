@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { PublicShell } from '@/components/shell'
 import { HelpLine, type Search, one } from '@/components/ui'
 import { demoMode, load } from '@/lib/data'
-import { cleanRef, notFunded, stageOf } from '@/lib/rules'
+import { cleanRef, notFunded } from '@/lib/rules'
 
 export const instant = false
 export const metadata = { title: 'Where is my assessment?' }
@@ -59,7 +59,7 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
             {people.map((c) => (
               <Link key={c.ref} className="pick" href={`/t/${c.ref}`} prefetch={false}>
                 <strong>{c.name}</strong>
-                <span>{c.closed ? (notFunded(c) ? 'Assessed, not funded' : 'Closed') : stageOf(c).staff}</span>
+                <span>{c.closed ? (notFunded(c) ? t('stage.notFunded') : t('find.closed')) : t(`stage.${c.stage}`)}</span>
               </Link>
             ))}
           </section>

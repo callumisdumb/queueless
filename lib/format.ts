@@ -71,14 +71,22 @@ function ukOffsetMinutes(ms: number): number {
   return Math.round((asUtc - Math.floor(ms / 60_000) * 60_000) / 60_000)
 }
 
-/** Turns the value of a datetime-local field, read as UK time, into an ISO timestamp. */
+/**
+ * Turns the value of a datetime-local field, read as UK time, into an ISO timestamp.
+ * Returns null for a date or time that does not exist, such as 31 February, or 1:30am on the night the clocks go forward.
+ */
 export function ukLocalToIso(local: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local || '')
   if (!m) return null
+  const wanted = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`
   const guess = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
   if (Number.isNaN(guess)) return null
-  const ms = guess - ukOffsetMinutes(guess) * 60_000
-  return new Date(ms).toISOString()
+  /* Try the clock offset at the guess, then the offset at that answer. One of the two is right unless the time does not exist. */
+  const first = guess - ukOffsetMinutes(guess) * 60_000
+  for (const ms of [first, guess - ukOffsetMinutes(first) * 60_000]) {
+    if (isoToUkLocal(ms) === wanted) return new Date(ms).toISOString()
+  }
+  return null
 }
 
 /** The value a datetime-local field needs to show an instant in UK time. */

@@ -54,6 +54,13 @@ describe('checking a change to the wording', () => {
   })
   it('refuses an empty line', () => {
     expect(checkWording('find.button', '   ')).toMatch(/Write something/)
+    expect(checkWording('find.button', '')).toMatch(/Write something/)
+  })
+  it('checks every link in a line, not just the first', () => {
+    const good = 'See [the guide](https://example.org/guide) and [the form](https://example.org/form).'
+    expect(checkWording('help.carer', good)).toBeNull()
+    expect(checkWording('help.carer', 'See [the guide](https://example.org/guide) and [the form](http://example.org/form).')).toMatch(/Write a link as/)
+    expect(checkWording('help.carer', 'See [the guide](https://example.org/guide) and [this](javascript:void(0)).')).toMatch(/Write a link as/)
   })
   it('refuses a line that drops a marker the page fills in', () => {
     expect(checkWording('sms.booked', 'Queueless: you are booked in with {assessor}. {link}')).toMatch(/\{when\}/)

@@ -32,6 +32,14 @@ This is the rule the whole design hangs on, and the browser tests run every jour
 - A page reports what just happened by reading `done` and `at` from the address (`doneCode()` in `components/ui.tsx`). Do not use client state for it.
 - Show and hide with `<details>` or CSS, not with script.
 
+### A form can arrive twice, or late
+
+A double click sends a form twice. An old tab sends a form for a record that has since changed. The change functions in `lib/mutations.ts` are written for both.
+
+- A form that moves a stage carries the stage it was drawn for (`from`). The review form carries the id of the report being read (`change`). If the record no longer matches, nothing changes and the worker is told.
+- Sending an update, a note, a check-in or a change report twice within a few seconds counts once, so nobody gets two texts.
+- An action only adds a "that worked" code to the address when the change happened. Check `found` and `result.ok` before redirecting.
+
 ### Three things that are easy to get wrong in this version of Next.js
 
 1. **Never call `redirect()` or `notFound()` while a page is rendering.** With Cache Components the response has already started, so Next.js sends a blank page and redirects from script. With JavaScript off that is a dead end. Redirect from `proxy.ts`, from a route handler (see `app/find/route.ts`) or from a server action instead. For something that is missing or no longer applies, render a page that says so (see `components/missing.tsx`).

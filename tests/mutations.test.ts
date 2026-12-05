@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { advance, askToStop, closeAfterCall, keepAfterCall, markRecorded, postMessage, reopen, reportChange, savePrep, saveReview, setBand, stepBack, unmarkRecorded } from '@/lib/mutations'
+import { addNote, advance, answerStill, askToStop, closeAfterCall, keepAfterCall, markRecorded, postMessage, reopen, reportChange, savePrep, saveReview, sendCheckin, setBand, stepBack, unmarkRecorded } from '@/lib/mutations'
 import { flags, outItems } from '@/lib/rules'
 import type { Case } from '@/lib/types'
-import { ctx, people, t } from './helpers'
+import { NOW, ctx, people, t } from './helpers'
 
 const copy = (ref: string): Case => structuredClone(people()[ref])
 const lastText = (c: Case) => c.texts[c.texts.length - 1].body
@@ -185,5 +185,72 @@ describe('what a worker can do', () => {
     expect(unmarkRecorded(c, id, ctx())).toEqual({ ok: true })
     expect(outItems(c, t)[0].done).toBe(false)
     expect(markRecorded(c, 'made-up', ctx())).toEqual({ ok: false, error: 'none' })
+  })
+})
+
+describe('a form that arrives twice, or late', () => {
+  it('moves a request one step, not two, when the same outcome is sent twice', () => {
+    const c = copy('QL-2M9T')
+    const sent = { from: 'booked', risk: 'critical', service: 'Day support' }
+    expect(advance(c, sent, ctx())).toMatchObject({ ok: true, moved: 'arranging' })
+    expect(advance(c, sent, ctx())).toEqual({ ok: false, error: 'moved' })
+    expect(c.stage).toBe('arranging')
+    expect(c.stageAt.started).toBeUndefined()
+  })
+
+  it('does not undo two steps when the step back is sent twice', () => {
+    const c = copy('QL-7F2A')
+    expect(stepBack(c, ctx(), 'booked')).toMatchObject({ ok: true, to: 'assigned' })
+    expect(stepBack(c, ctx(), 'booked')).toEqual({ ok: false, error: 'moved' })
+    expect(c.stage).toBe('assigned')
+  })
+
+  it('only marks the report the worker was reading as read', () => {
+    const c = copy('QL-5X4D')
+    const seen = c.changes[0].id
+    reportChange(c, { types: ['health'], text: 'Worse again today.', by: 'relative' }, ctx('north', NOW + 60_000))
+    const before = structuredClone(c)
+    expect(saveReview(c, { id: 'not-the-one-waiting', reply: 'Thanks.' }, ctx())).toEqual({ ok: false, error: 'stale' })
+    expect(c).toEqual(before)
+    expect(saveReview(c, { id: seen, reply: 'Thanks for the first one.' }, ctx())).toEqual({ ok: true })
+    expect(c.changes[0].status).toBe('reviewed')
+    expect(c.changes[1].status).toBe('new')
+  })
+
+  it('sends one text, not two, when an update or a check-in is sent twice', () => {
+    const c = copy('QL-8R2W')
+    const texts = c.texts.length
+    expect(postMessage(c, 'Your assessor is back on Monday.', ctx())).toEqual({ ok: true })
+    expect(postMessage(c, 'Your assessor is back on Monday.', ctx('north', NOW + 2_000))).toEqual({ ok: true })
+    expect(c.texts).toHaveLength(texts + 1)
+    expect(postMessage(c, 'Your assessor is back on Monday.', ctx('north', NOW + 60_000))).toEqual({ ok: true })
+    expect(c.texts).toHaveLength(texts + 2)
+
+    expect(sendCheckin(c, 'Check-in text sent', ctx('north', NOW + 120_000))).toEqual({ ok: true })
+    expect(sendCheckin(c, 'Check-in text sent', ctx('north', NOW + 121_000))).toEqual({ ok: true })
+    expect(c.texts).toHaveLength(texts + 3)
+  })
+
+  it('keeps one note and one report when either is sent twice', () => {
+    const c = copy('QL-7H3K')
+    const lines = c.log.length
+    addNote(c, 'Rang the GP practice.', ctx())
+    addNote(c, 'Rang the GP practice.', ctx('north', NOW + 1_000))
+    expect(c.log).toHaveLength(lines + 1)
+
+    reportChange(c, { types: ['fall'], text: 'Fell on the stairs.', by: 'person' }, ctx('north', NOW + 5_000))
+    reportChange(c, { types: ['fall'], text: 'Fell on the stairs.', by: 'person' }, ctx('north', NOW + 6_000))
+    expect(c.changes).toHaveLength(1)
+  })
+
+  it('treats a second yes to a check-in as the same yes, and refuses an answer once the request has closed', () => {
+    const c = copy('QL-7H3K')
+    expect(answerStill(c, ctx())).toEqual({ ok: true })
+    const lines = c.log.length
+    expect(answerStill(c, ctx('north', NOW + 1_000))).toEqual({ ok: true })
+    expect(c.log).toHaveLength(lines)
+
+    const closed = copy('QL-5H9E')
+    expect(answerStill(closed, ctx())).toEqual({ ok: false, error: 'none' })
   })
 })

@@ -303,7 +303,7 @@ export function CasePanel({ c, cases, t, now, settings, keep, backHref, state }:
             </>
           ) : null}
           <form action={reviewChange} className="stack">
-            <Keep values={k} />
+            <Keep values={{ ...k, change: change.id }} />
             {c.closed ? null : (
               <label className="field" htmlFor="s-rev-band">
                 Priority after reading this
@@ -463,7 +463,7 @@ export function CasePanel({ c, cases, t, now, settings, keep, backHref, state }:
             {outcomeLine}
             {next ? (
               <form action={moveOn} className="stack outcome">
-                <Keep values={k} />
+                <Keep values={{ ...k, from: c.stage }} />
                 {next.id === 'assigned' || next.id === 'booked' ? (
                   <label className="field" htmlFor="s-assessor">
                     Assessor
@@ -551,7 +551,7 @@ export function CasePanel({ c, cases, t, now, settings, keep, backHref, state }:
             ) : null}
             {prev ? (
               <form action={moveBack} className="rowgap">
-                <Keep values={k} />
+                <Keep values={{ ...k, from: c.stage }} />
                 <button type="submit" className="btn quiet small">
                   Step back to: {prev.staff}
                 </button>

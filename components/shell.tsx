@@ -5,6 +5,16 @@ import { isStaff, lockOn } from '@/lib/auth'
 import { demoMode } from '@/lib/data'
 import type { T } from '@/lib/wording'
 import { Fresh } from './client'
+import { Words } from './ui'
+
+/** The first thing on every page for anyone using a keyboard: a way past the header. */
+function Skip({ t }: { t: T }) {
+  return (
+    <a className="skip" href="#main">
+      {t('skip')}
+    </a>
+  )
+}
 
 function Mark({ href }: { href: string }) {
   return (
@@ -23,6 +33,7 @@ export async function PublicShell({ t, words, signIn = false, children }: { t: T
   const staff = await isStaff()
   return (
     <Fresh empty={signIn}>
+      <Skip t={t} />
       <header>
         <div className="bar">
           <Mark href="/" />
@@ -61,6 +72,7 @@ const TABS: [StaffTab, string, string][] = [
 export function StaffShell({ t, active, owed, signedIn = true, children }: { t: T; active: StaffTab; owed: number; signedIn?: boolean; children: ReactNode }) {
   return (
     <Fresh>
+      <Skip t={t} />
       <header>
         <div className="bar">
           <Mark href="/staff" />
@@ -107,30 +119,20 @@ export function StaffShell({ t, active, owed, signedIn = true, children }: { t: 
   )
 }
 
-/** What is real and what is pretend. Only shown in demo mode. */
+/** What is real and what is pretend. Only shown in demo mode. The words are in the wording file under "about". */
 function About({ t, canReset }: { t: T; canReset: boolean }) {
   if (!demoMode()) return null
   return (
     <footer className="about">
       <details>
-        <summary>About this demo</summary>
+        <summary>{t('about.title')}</summary>
         <div className="stack">
+          <p>{t('about.working')}</p>
+          <p>{t('about.pretend', { org: t('team.org') })}</p>
           <p>
-            <strong>Working:</strong> the tracker, change reports, check-ins, get-ready answers, the queue, priority changes with a reason, stage moves,
-            eligibility outcomes under a chosen policy, the headline counts, the list of things to record in the case system, and the Wording page.
+            <Words text={t('about.why')} />
           </p>
-          <p>
-            <strong>Pretend:</strong> the people, {t('team.org')}, the phone numbers, the texts and the link itself. Nothing is sent to anyone and no case
-            system is connected.
-          </p>
-          <p>
-            <strong>Why it matters:</strong> in July 2026, 6,600 people in Scotland were waiting for a social care assessment and 3,001 were waiting for care
-            at home.{' '}
-            <a href="https://www.publichealthscotland.scot/publications/people-requiring-a-social-care-assessment-and-care-at-home-services/people-requiring-a-social-care-assessment-and-care-at-home-services-28-july-2026/">
-              Public Health Scotland figures
-            </a>
-          </p>
-          <p>Everything is saved on the server, so anyone who opens this site sees the same people and the same changes.</p>
+          <p>{t('about.saved')}</p>
           {canReset ? (
             <form action={resetDemo} className="stack">
               <p>

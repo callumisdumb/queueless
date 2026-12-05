@@ -49,7 +49,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Search
   const sent = Number(one(sp.n)) || 0
   const notice = done === 'batch' && sent ? `Check-in sent to ${people(sent)}. Pretend texts. No reply after a week means a phone call.` : STAFF_NOTICES[done]
   /* Errors that belong to a field are shown beside that field in the record. The rest are shown here. */
-  const pageError = ['gone', 'closed', 'demo', 'note'].includes(err) ? STAFF_ERRORS[err] : ''
+  const pageError = ['gone', 'closed', 'demo', 'note', 'moved', 'stale', 'already'].includes(err) ? STAFF_ERRORS[err] : ''
 
   return (
     <StaffShell t={t} active="queue" owed={owed}>

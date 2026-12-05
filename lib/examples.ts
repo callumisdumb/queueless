@@ -19,6 +19,7 @@ export function exampleVars(key: WordKey, t: T, link: (ref: string) => string): 
   const booked = key === 'update.booked' || key === 'sms.booked'
   return {
     team: t('team.name'),
+    org: t('team.org'),
     phone: t('team.phone'),
     hours: key === 'helpline' ? t('team.hours') : '14',
     first: 'Moira',

@@ -58,6 +58,21 @@ describe('the visit time a worker types is read as UK time', () => {
     expect(ukLocalToIso('')).toBeNull()
     expect(ukLocalToIso('tomorrow')).toBeNull()
   })
+  it('refuses a date that is not in the calendar', () => {
+    expect(ukLocalToIso('2026-02-31T10:30')).toBeNull()
+    expect(ukLocalToIso('2026-13-01T10:30')).toBeNull()
+    expect(ukLocalToIso('2026-06-15T25:00')).toBeNull()
+  })
+  it('handles the nights the clocks change', () => {
+    /* 29 March 2026: 1am becomes 2am, so 1:30am never happens. */
+    expect(ukLocalToIso('2026-03-29T00:30')).toBe('2026-03-29T00:30:00.000Z')
+    expect(ukLocalToIso('2026-03-29T01:30')).toBeNull()
+    expect(ukLocalToIso('2026-03-29T02:30')).toBe('2026-03-29T01:30:00.000Z')
+    /* 25 October 2026: 2am becomes 1am, so 1:30am happens twice. Either reading is a real time. */
+    expect(ukLocalToIso('2026-10-25T00:30')).toBe('2026-10-24T23:30:00.000Z')
+    expect(['2026-10-25T00:30:00.000Z', '2026-10-25T01:30:00.000Z']).toContain(ukLocalToIso('2026-10-25T01:30'))
+    expect(ukLocalToIso('2026-10-25T02:30')).toBe('2026-10-25T02:30:00.000Z')
+  })
 })
 
 describe('small helpers', () => {

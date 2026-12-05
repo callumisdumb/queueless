@@ -40,4 +40,7 @@ export const STAFF_ERRORS: Record<string, string> = {
   wrong: 'That passcode is not right.',
   locked: 'Too many tries. Wait ten minutes and try again.',
   demo: 'Resetting is only allowed in demo mode.',
+  moved: 'This request has moved on since you opened the page, so nothing was changed. Check it and try again.',
+  stale: 'A different report is waiting now, so nothing was marked as read. Read the one shown and review that.',
+  already: 'That had already been dealt with, so nothing was changed.',
 }

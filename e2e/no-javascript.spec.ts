@@ -33,7 +33,14 @@ for (const [name, path, heading] of [
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading)
     await expect(page.locator('main')).toBeVisible()
-    /* React marks content it means to move into place later with hidden blocks and templates. None should be waiting. */
-    await expect(page.locator('main template, div[hidden][id^="S:"]')).toHaveCount(0)
+    /*
+     * React marks content it means to move into place later with templates and hidden blocks, and a script does the moving.
+     * With scripts off, anything left in one would never be seen, so none may be waiting. These are counted in the raw
+     * document, because the test helpers only look at what is on screen and these never are.
+     */
+    const waiting = await page.evaluate(() => document.querySelectorAll('template[id^="B:"], template[id^="P:"], [hidden][id^="S:"]').length)
+    expect(waiting).toBe(0)
+    const html = await page.content()
+    expect(html).not.toMatch(/<template id="[BP]:/)
   })
 }

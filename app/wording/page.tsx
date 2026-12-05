@@ -40,8 +40,8 @@ export default async function WordingPage({ searchParams }: { searchParams: Sear
   const needle = q.toLowerCase()
   const editing = one(sp.edit)
   const draft = one(sp.draft).slice(0, 700)
-  /* The problem is worked out again here from the draft, never taken from the address bar. */
-  const problem = isWordKey(editing) && draft ? checkWording(editing, draft) : null
+  /* The problem is worked out again here from the draft, never taken from the address bar. An empty draft is a problem too. */
+  const problem = isWordKey(editing) ? checkWording(editing, draft) : null
   const changed = Object.keys(overrides).length
   /* One group at a time keeps the page light. A search looks across every group. */
   const editGroup = isWordKey(editing) ? groupOf(editing).id : ''

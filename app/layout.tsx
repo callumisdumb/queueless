@@ -24,12 +24,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-GB" className={`${atkinson.variable} ${bricolage.variable}`}>
-      <body>
-        <a className="skip" href="#main">
-          Skip to the main content
-        </a>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   )
 }

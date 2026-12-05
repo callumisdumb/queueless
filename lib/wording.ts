@@ -30,7 +30,7 @@ export function markers(text: string): string[] {
 }
 
 /** Links are written as [words](https://address). Nothing else in the wording is treated as code. */
-export const LINK = /\[([^\]\n]{1,80})\]\((https:\/\/[^\s)]{4,200})\)/g
+export const LINK = /\[([^\]\n]{1,80})\]\((https:\/\/[^\s)]{4,300})\)/g
 
 /** Says what is wrong with a new piece of wording, or returns null when it is fine to save. */
 export function checkWording(key: WordKey, value: string): string | null {
@@ -44,7 +44,8 @@ export function checkWording(key: WordKey, value: string): string | null {
   if (missing.length) return `Keep ${missing.map((m) => `{${m}}`).join(' and ')} in the text. The page fills it in.`
   if (extra.length) return `Take out ${extra.map((m) => `{${m}}`).join(' and ')}. This text has nothing to fill it with.`
   if (/[<>]/.test(text)) return 'Leave out the < and > signs.'
-  if (/\]\(/.test(text) && ![...text.matchAll(LINK)].length) return 'Write a link as [words](https://address). The address must start with https://.'
+  /* Take out every link that is written properly. Anything link-shaped that is left over was written wrongly. */
+  if (/\]\(/.test(text.replace(LINK, ''))) return 'Write a link as [words](https://address). The address must start with https://.'
   return null
 }
 
@@ -64,7 +65,7 @@ export const GROUPS: WordGroup[] = [
   { id: 'change', title: 'Telling the team something has changed', hint: 'The change form and the page for saying support is no longer needed.', prefixes: ['change.', 'stop.'] },
   { id: 'prep', title: 'Get-ready questions', hint: 'The six questions people can answer before their visit.', prefixes: ['prep.'] },
   { id: 'updates', title: 'Confirmations and updates', hint: 'The line shown after someone does something, and the entries in their list of updates.', prefixes: ['done.', 'update.'] },
-  { id: 'shared', title: 'Finding a request and shared lines', hint: 'The first page, the emergency warning and the lines that appear on more than one page.', prefixes: ['find.', 'notfound.', 'banner.', 'helpline', 'urgent', 'back'] },
+  { id: 'shared', title: 'Finding a request and shared lines', hint: 'The first page, the emergency warning, the demo notes and the lines that appear on more than one page.', prefixes: ['find.', 'notfound.', 'banner.', 'helpline', 'urgent', 'back', 'skip', 'about.'] },
 ]
 
 export function groupOf(key: WordKey): WordGroup {

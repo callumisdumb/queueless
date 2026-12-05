@@ -38,10 +38,19 @@ export function addText(c: Case, at: string, body: string) {
 
 const team = (ctx: Ctx) => ({ phone: ctx.t('team.phone'), team: ctx.t('team.name') })
 
+/**
+ * A form can arrive twice: a double click, a slow connection, the back button. These spot the second copy
+ * so that it counts once. Nobody should get two texts, or have a request moved two steps, by accident.
+ */
+const MOMENTS = 10_000
+const moments = (at: string | undefined, ctx: Ctx, within = MOMENTS) => !!at && ctx.now - new Date(at).getTime() < within
+const saidTwice = (c: Case, line: string, ctx: Ctx) => c.log[0]?.text === line && moments(c.log[0].at, ctx)
+
 /* ---------- things the person does ---------- */
 
 export function answerStill(c: Case, ctx: Ctx): Result {
-  if (!checkinOpen(c)) return { ok: false, error: 'none' }
+  /* The same answer sent again is still a yes. Anything else means there was no check-in to answer. */
+  if (!checkinOpen(c)) return !c.closed && c.checkin?.reply === 'still' ? { ok: true } : { ok: false, error: 'none' }
   const at = iso(ctx)
   c.checkin = { ...c.checkin!, reply: 'still', repliedAt: at }
   addLog(c, at, ctx.t('change.by.person'), 'Answered the check-in: still needs the assessment', true, ctx.t('update.stillNeed'))
@@ -69,6 +78,8 @@ export function reportChange(c: Case, input: ChangeInput, ctx: Ctx): Result {
   const text = clip(input.text, 600)
   const by: ByKey = BY_KEYS.includes(input.by as ByKey) ? (input.by as ByKey) : 'person'
   if (!types.length && !text) return { ok: false, error: 'empty' }
+  const last = c.changes[c.changes.length - 1]
+  if (last && last.status === 'new' && last.text === text && last.types.join() === types.join() && moments(last.at, ctx)) return { ok: true }
   const at = iso(ctx)
   c.changes.push({ id: `ch${ctx.now.toString(36)}`, at, by, types, text, status: 'new', reviewedAt: '', outcome: '' })
   if (c.changes.length > 12) c.changes.splice(0, c.changes.length - 12)
@@ -110,6 +121,8 @@ export function savePrep(c: Case, input: PrepInput, ctx: Ctx): Result {
 
 export function sendCheckin(c: Case, how: string, ctx: Ctx): Result {
   if (c.closed) return { ok: false, error: 'closed' }
+  /* One sent a moment ago is the one that was asked for. A second text would only confuse. */
+  if (checkinOpen(c) && moments(c.checkin?.sentAt, ctx, 60_000)) return { ok: true }
   const at = iso(ctx)
   const old = c.checkin
   if (old && (old.reply === 'still' || old.reply === 'phoned')) {
@@ -133,6 +146,8 @@ export function setBand(c: Case, to: unknown, why: unknown, ctx: Ctx): Result {
 }
 
 export interface AdvanceInput {
+  /** The stage the worker was looking at when they pressed the button. If the request has moved since, nothing happens. */
+  from?: string
   assessor?: string
   /** The visit time as an ISO timestamp. */
   when?: string | null
@@ -145,6 +160,7 @@ export interface AdvanceInput {
 /** Moves a request to its next step. Recording the assessment outcome applies the chosen partnership's funding rule. */
 export function advance(c: Case, input: AdvanceInput, ctx: Ctx): Result<{ moved: StageId; eligible: boolean }> {
   if (c.closed) return { ok: false, error: 'closed' }
+  if (input.from !== undefined && input.from !== c.stage) return { ok: false, error: 'moved' }
   const next = STAGES[stageIndex(c.stage) + 1]
   if (!next) return { ok: false, error: 'done' }
   const at = iso(ctx)
@@ -215,8 +231,9 @@ export function advance(c: Case, input: AdvanceInput, ctx: Ctx): Result<{ moved:
 }
 
 /** Undoes a step moved by mistake, and tells the person, so nobody is left reading a wrong update. */
-export function stepBack(c: Case, ctx: Ctx): Result<{ to: StageId }> {
+export function stepBack(c: Case, ctx: Ctx, from?: string): Result<{ to: StageId }> {
   if (c.closed) return { ok: false, error: 'closed' }
+  if (from !== undefined && from !== c.stage) return { ok: false, error: 'moved' }
   const idx = stageIndex(c.stage)
   if (idx < 1) return { ok: false, error: 'first' }
   const prev = STAGES[idx - 1]
@@ -233,9 +250,11 @@ export function stepBack(c: Case, ctx: Ctx): Result<{ to: StageId }> {
   return { ok: true, to: prev.id }
 }
 
-export function saveReview(c: Case, input: { band?: string; reply?: string }, ctx: Ctx): Result {
+/** `id` is the report the worker was reading. If a different one is waiting now, nothing is marked as read. */
+export function saveReview(c: Case, input: { id?: string; band?: string; reply?: string }, ctx: Ctx): Result {
   const ch = openChange(c)
   if (!ch) return { ok: false, error: 'none' }
+  if (input.id !== undefined && input.id !== ch.id) return { ok: false, error: 'stale' }
   const at = iso(ctx)
   const from = c.band
   const to: Band = !c.closed && isBand(input.band) ? input.band : from
@@ -287,6 +306,7 @@ export function logCall(c: Case, ctx: Ctx): Result {
 export function postMessage(c: Case, text: unknown, ctx: Ctx): Result {
   const body = clip(text, 400)
   if (!body) return { ok: false, error: 'empty' }
+  if (saidTwice(c, `Update posted: ${body}`, ctx)) return { ok: true }
   const at = iso(ctx)
   addLog(c, at, 'Staff', `Update posted: ${body}`, true, ctx.t('update.message', { text: body }))
   addText(c, at, ctx.t('sms.message', { text: body }))
@@ -296,6 +316,7 @@ export function postMessage(c: Case, text: unknown, ctx: Ctx): Result {
 export function addNote(c: Case, text: unknown, ctx: Ctx): Result {
   const body = clip(text, 300)
   if (!body) return { ok: false, error: 'empty' }
+  if (saidTwice(c, `Note: ${body}`, ctx)) return { ok: true }
   addLog(c, iso(ctx), 'Staff', `Note: ${body}`, false)
   return { ok: true }
 }

@@ -68,16 +68,22 @@ function staffUrl(form: FormData, ref: string, extra: Record<string, string> = {
 
 /* ---------- the person ---------- */
 
+/*
+ * Each of these only says "that worked" when it did. A form sent from an old page, for a request that has
+ * since closed for example, goes back to the tracker with no confirmation, and the page shows how things stand.
+ */
 export async function answerCheckin(form: FormData) {
   const ref = refFrom(form)
-  act(ref, answerStill)
-  redirect(`/t/${ref}?${said('checkin')}`)
+  const out = act(ref, answerStill)
+  if (!out.found) redirect('/')
+  redirect(out.result.ok ? `/t/${ref}?${said('checkin')}` : `/t/${ref}`)
 }
 
 export async function sendStop(form: FormData) {
   const ref = refFrom(form)
-  act(ref, askToStop)
-  redirect(`/t/${ref}?${said('stop')}`)
+  const out = act(ref, askToStop)
+  if (!out.found) redirect('/')
+  redirect(out.result.ok ? `/t/${ref}?${said('stop')}` : `/t/${ref}`)
 }
 
 export async function sendChange(form: FormData) {
@@ -128,6 +134,7 @@ export async function moveOn(form: FormData) {
     advance(
       c,
       {
+        from: text(form, 'from'),
         assessor: text(form, 'assessor'),
         when: ukLocalToIso(text(form, 'when')),
         risk: text(form, 'risk'),
@@ -143,17 +150,26 @@ export async function moveOn(form: FormData) {
   redirect(staffUrl(form, ref, { done: out.result.moved === 'arranging' && !out.result.eligible ? 'outcome' : 'moved' }))
 }
 
+/** Where a staff form goes when its change was refused because the record had already moved on. */
+function refused(form: FormData, ref: string, error: string): never {
+  redirect(staffUrl(form, ref, { err: ['moved', 'stale', 'closed'].includes(error) ? error : 'already' }))
+}
+
 export async function moveBack(form: FormData) {
   await staffOnly()
   const ref = refFrom(form)
-  act(ref, stepBack)
+  const out = act(ref, (c, ctx) => stepBack(c, ctx, text(form, 'from')))
+  if (!out.found) redirect(staffUrl(form, '', { err: 'gone' }))
+  if (!out.result.ok) refused(form, ref, out.result.error)
   redirect(staffUrl(form, ref, { done: 'back' }))
 }
 
 export async function reviewChange(form: FormData) {
   await staffOnly()
   const ref = refFrom(form)
-  act(ref, (c, ctx) => saveReview(c, { band: text(form, 'band'), reply: text(form, 'reply') }, ctx))
+  const out = act(ref, (c, ctx) => saveReview(c, { id: text(form, 'change'), band: text(form, 'band'), reply: text(form, 'reply') }, ctx))
+  if (!out.found) redirect(staffUrl(form, '', { err: 'gone' }))
+  if (!out.result.ok) refused(form, ref, out.result.error)
   redirect(staffUrl(form, ref, { done: 'review' }))
 }
 
@@ -161,14 +177,18 @@ export async function stopDecision(form: FormData) {
   await staffOnly()
   const ref = refFrom(form)
   const close = form.get('decision') === 'close'
-  act(ref, close ? closeAfterCall : keepAfterCall)
+  const out = act(ref, close ? closeAfterCall : keepAfterCall)
+  if (!out.found) redirect(staffUrl(form, '', { err: 'gone' }))
+  if (!out.result.ok) refused(form, ref, out.result.error)
   redirect(staffUrl(form, ref, { done: close ? 'closed' : 'kept' }))
 }
 
 export async function phoned(form: FormData) {
   await staffOnly()
   const ref = refFrom(form)
-  act(ref, logCall)
+  const out = act(ref, logCall)
+  if (!out.found) redirect(staffUrl(form, '', { err: 'gone' }))
+  if (!out.result.ok) refused(form, ref, out.result.error)
   redirect(staffUrl(form, ref, { done: 'call' }))
 }
 
@@ -196,7 +216,9 @@ export async function note(form: FormData) {
 export async function reopenCase(form: FormData) {
   await staffOnly()
   const ref = refFrom(form)
-  act(ref, reopen)
+  const out = act(ref, reopen)
+  if (!out.found) redirect(staffUrl(form, '', { err: 'gone' }))
+  if (!out.result.ok) refused(form, ref, out.result.error)
   redirect(staffUrl(form, ref, { done: 'reopened' }))
 }
 
@@ -256,9 +278,11 @@ export async function markItem(form: FormData) {
   const ref = refFrom(form)
   const undo = form.get('undo') === '1'
   const id = text(form, 'item')
-  act(ref, (c, ctx) => (undo ? unmarkRecorded(c, id, ctx) : markRecorded(c, id, ctx)))
+  const out = act(ref, (c, ctx) => (undo ? unmarkRecorded(c, id, ctx) : markRecorded(c, id, ctx)))
+  const fromLink = form.get('from') === 'link'
+  if (!out.found || !out.result.ok) redirect(fromLink ? '/link#to-record' : staffUrl(form, out.found ? ref : '', { err: out.found ? 'already' : 'gone' }))
   const done = undo ? 'unrecorded' : 'recorded'
-  redirect(form.get('from') === 'link' ? `/link?${said(done)}#to-record` : staffUrl(form, ref, { done }))
+  redirect(fromLink ? `/link?${said(done)}#to-record` : staffUrl(form, ref, { done }))
 }
 
 /* ---------- staff: wording ---------- */

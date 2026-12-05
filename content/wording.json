@@ -9,6 +9,7 @@
   "urgent": "Nobody watches this page round the clock. If someone is in danger, call 999. For urgent health advice, call NHS 24 on 111.",
   "urgent.form": "This is not an emergency service. If someone is in danger, call 999. For urgent health advice, call NHS 24 on 111.",
   "back": "Go back",
+  "skip": "Skip to the main content",
 
   "find.title": "Where is my assessment?",
   "find.intro": "Type the reference from your text or letter.",
@@ -17,8 +18,14 @@
   "find.error": "We can't find that reference. Check the letters and numbers, or call {phone}.",
   "find.demoTitle": "Demo people",
   "find.demoHint": "Pick one to see what they would see.",
+  "find.closed": "Closed",
   "notfound.title": "We can't find that page",
   "notfound.body": "Check the address, or look up your request with the reference from your text or letter.",
+  "about.title": "About this demo",
+  "about.working": "Working: the tracker, change reports, check-ins, get-ready answers, the queue, priority changes with a reason, stage moves, eligibility outcomes under a chosen policy, the headline counts, the list of things to record in the case system, and the Wording page.",
+  "about.pretend": "Pretend: the people, {org}, the phone numbers, the texts and the link itself. Nothing is sent to anyone and no case system is connected.",
+  "about.why": "Why it matters: in July 2026, 6,600 people in Scotland were waiting for a social care assessment and 3,001 were waiting for care at home. [Public Health Scotland figures](https://www.publichealthscotland.scot/publications/people-requiring-a-social-care-assessment-and-care-at-home-services/people-requiring-a-social-care-assessment-and-care-at-home-services-28-july-2026/)",
+  "about.saved": "Everything is saved on the server, so anyone who opens this site sees the same people and the same changes.",
 
   "stage.received": "Request received",
   "stage.checked": "Checked by the duty team",

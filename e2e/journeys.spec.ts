@@ -3,7 +3,7 @@
  * This file runs twice: once with JavaScript and once with it switched off.
  */
 import { DAY, fmtDate, isoToUkLocal, ukLocalToIso } from '../lib/format'
-import { WHO, expect, notice, openRecord, resetDemo, row, test } from './fixtures'
+import { WHO, actionField, expect, notice, openRecord, resetDemo, row, test } from './fixtures'
 
 test.beforeEach(async ({ page }) => {
   await resetDemo(page)
@@ -13,6 +13,7 @@ test.describe('someone who is waiting', () => {
   test('finds their request from a reference typed any old way', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Where is my assessment?')
+    await expect(page.getByRole('link', { name: /^Moira Kennoway/ })).toContainText('Checked by the duty team')
     await page.getByLabel('Reference').fill('ql 7h3k')
     await page.getByRole('button', { name: 'Find my request' }).click()
 
@@ -178,6 +179,23 @@ test.describe('someone who is waiting', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Assessment done. Here is what was decided')
   })
 
+  test('gets no thank-you for answering a check-in the team has already dealt with', async ({ page, baseURL }) => {
+    await page.goto(`/t/${WHO.silent}`)
+    const field = await actionField(page.locator('.checkin form'))
+
+    const record = await openRecord(page, WHO.silent)
+    await record.getByRole('button', { name: 'Phoned, still needs it' }).click()
+    await expect(notice(page)).toHaveText('Call logged.')
+
+    /* The old page is still open somewhere, and its button is pressed now. */
+    const late = await page.request.post(`/t/${WHO.silent}`, { multipart: { [field]: '', ref: WHO.silent }, headers: { Origin: baseURL as string }, maxRedirects: 0 })
+    expect(late.status()).toBe(303)
+    expect(late.headers().location).toMatch(/\/t\/QL-2K7Y$/)
+
+    await page.goto(`/t/${WHO.silent}`)
+    await expect(page.locator('.updates')).not.toContainText('You told us you still need this')
+  })
+
   test('is not shown an old confirmation again when the address is reused later', async ({ page }) => {
     await page.goto(`/t/${WHO.onTheList}?done=checkin&at=${Date.now()}`)
     await expect(notice(page)).toHaveText('Thanks. You stay on the list.')
@@ -320,6 +338,22 @@ test.describe('the team', () => {
     const strip = page.locator('.strip > *')
     await expect(strip.nth(1)).toHaveText(/^3\s*assessed, waiting for care at home$/)
     await expect(strip.nth(2)).toHaveText(/^45\.5\s*care hours a week not yet in place$/)
+  })
+
+  test('moves a request one step when the same form is sent twice', async ({ page, baseURL }) => {
+    const record = await openRecord(page, WHO.bookedCritical)
+    const field = await actionField(record.locator('form.outcome'))
+    const form = { [field]: '', ref: WHO.bookedCritical, from: 'booked', risk: 'critical', service: 'Day support' }
+    const send = () => page.request.post(`/staff?case=${WHO.bookedCritical}`, { multipart: form, headers: { Origin: baseURL as string }, maxRedirects: 0 })
+
+    expect((await send()).headers().location).toContain('done=moved')
+    expect((await send()).headers().location).toContain('err=moved')
+
+    await page.goto(`/staff?case=${WHO.bookedCritical}&err=moved`)
+    await expect(page.locator('.notice.bad')).toHaveText('This request has moved on since you opened the page, so nothing was changed. Check it and try again.')
+    await expect(row(page, WHO.bookedCritical).locator('.qstage')).toHaveText('Arranging support')
+    await page.goto(`/t/${WHO.bookedCritical}`)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText("Assessment done. We're arranging your support")
   })
 
   test('can undo a step, and the person is told about the correction', async ({ page }) => {

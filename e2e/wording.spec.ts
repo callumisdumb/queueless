@@ -59,6 +59,10 @@ test('a change that would break a line is refused, and what was typed is kept', 
   await expect(box(page, 'ticket.hello')).toHaveValue('Hello there.')
   await expect(box(page, 'ticket.hello')).toHaveAttribute('aria-invalid', 'true')
 
+  await box(page, 'ticket.hello').fill('   ')
+  await line(page, 'ticket.hello').getByRole('button', { name: /^Save/ }).click()
+  await expect(page.locator('[id="e-ticket.hello"]')).toHaveText('Write something. A line cannot be left empty.')
+
   await box(page, 'ticket.hello').fill('<b>Hello {first}</b>. {need}.')
   await line(page, 'ticket.hello').getByRole('button', { name: /^Save/ }).click()
   await expect(page.locator('[id="e-ticket.hello"]')).toHaveText('Leave out the < and > signs.')
@@ -140,4 +144,17 @@ test('a page the public sees links straight to the wording used on it', async ({
   await page.getByRole('link', { name: 'Change the wording on this page' }).click()
   await expect(page.getByRole('heading', { level: 2, name: 'Telling the team something has changed' })).toBeVisible()
   await expect(box(page, 'change.title')).toHaveValue('What has changed?')
+})
+
+test('the demo notes and the skip link are lines like any other', async ({ page }) => {
+  await page.goto('/wording?g=shared')
+  await expect(box(page, 'skip')).toHaveValue('Skip to the main content')
+  await box(page, 'about.title').fill('What is real here')
+  await line(page, 'about.title').getByRole('button', { name: /^Save/ }).click()
+  await expect(notice(page)).toHaveText('Wording saved. It is live now.')
+
+  await page.goto('/')
+  await page.getByText('What is real here').click()
+  await expect(page.locator('footer.about')).toContainText('Pretend: the people, Strathmarrow Health and Social Care Partnership')
+  await expect(page.getByRole('link', { name: 'Public Health Scotland figures' })).toBeVisible()
 })
