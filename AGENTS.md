@@ -51,6 +51,7 @@ This is the rule the whole design hangs on, and the browser tests run every jour
 
 - Staff pages are checked three times: in `proxy.ts`, in the page (`requireStaff`) and in every staff action (`staffOnly`). Keep all three when adding a staff page or action.
 - No inline styles and no inline scripts. The content security policy blocks both.
+- The built-in image resizer is shut in `next.config.ts` because the app has no images to resize. If you add images with `next/image`, open it only for the paths you need.
 - Sign-out is a plain form to a route handler on purpose. It loads a whole new page, so nothing from the staff pages stays in the browser's memory.
 
 ### Before you finish

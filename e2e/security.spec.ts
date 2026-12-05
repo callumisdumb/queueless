@@ -47,6 +47,13 @@ test('each page gets a fresh one-time code, and every script on it carries that 
   }
 })
 
+test('the built-in image resizer will not process anything', async ({ request }) => {
+  for (const url of ['/favicon.ico', '/icon.svg', 'https://example.com/picture.png']) {
+    const response = await request.get(`/_next/image?url=${encodeURIComponent(url)}&w=64&q=75`)
+    expect(response.status(), url).toBe(400)
+  }
+})
+
 test('search engines are told to stay away', async ({ request }) => {
   const robots = await (await request.get('/robots.txt')).text()
   expect(robots).toMatch(/User-Agent: \*\s+Disallow: \//i)

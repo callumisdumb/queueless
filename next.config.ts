@@ -4,6 +4,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  /*
+   * The app has no images to resize, so the built-in image resizer is given nothing it is allowed to touch.
+   * Image handling was where several of the 2026 Next.js security fixes landed, so the door stays shut.
+   */
+  images: { localPatterns: [], remotePatterns: [] },
   async headers() {
     return [
       {
