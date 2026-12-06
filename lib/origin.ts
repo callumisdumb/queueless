@@ -10,8 +10,13 @@
  * way the browser shows it, without https://, such as `check.example.org`, `preview.example.org:8443` or
  * `*.example.org` for every subdomain. A port cannot be wildcarded.
  *
- * On a developer's own machine (NODE_ENV=development only), any address on the machine itself, such as
- * localhost on another port, is trusted too, so a local preview pane or proxy works without setting anything.
+ * While developing (NODE_ENV=development only), two more cases are trusted, so local previews work without
+ * setting anything:
+ * - a page open at an address on the developer's own machine (localhost, 127.x.x.x or [::1], any port), whatever
+ *   host a proxy or tunnel reports. GitHub Codespaces and VS Code port forwarding do this: the browser is on
+ *   localhost:3000, but the tunnel tells the server the codespace's own address.
+ * - a page whose address matches the Host header, when a proxy reports a different X-Forwarded-Host.
+ * A production server never trusts either. There, list the browser's address in QUEUELESS_ALLOWED_ORIGINS.
  */
 
 /** The hosts to trust, from QUEUELESS_ALLOWED_ORIGINS, tidied: lower case, with any https:// and path taken off. */
@@ -58,8 +63,15 @@ export function originHost(origin: string | null): string | null {
   }
 }
 
-/** The host the server sees: X-Forwarded-Host when a proxy sets it, otherwise Host. */
+/** The host the server sees: X-Forwarded-Host when a proxy sets it, otherwise Host. This is what Next.js compares. */
 export const seenHost = (headers: Headers) => (headers.get('x-forwarded-host') || headers.get('host') || '').split(',')[0].trim().toLowerCase()
+
+/** True when Next.js would let the post through by itself: the same host, or one listed in QUEUELESS_ALLOWED_ORIGINS. */
+export const matchesServer = (from: string, headers: Headers) => from === seenHost(headers) || hostAllowed(from, allowedHosts())
+
+/** The two extra cases allowed while developing. See the note at the top of this file. */
+export const trustedWhileDeveloping = (from: string, headers: Headers) =>
+  isLoopback(from) || from === (headers.get('host') || '').trim().toLowerCase()
 
 /**
  * True when a post may go ahead. A post with no Origin is turned away here, because every browser sends one
@@ -68,9 +80,8 @@ export const seenHost = (headers: Headers) => (headers.get('x-forwarded-host') |
 export function originTrusted(headers: Headers, development = process.env.NODE_ENV === 'development'): boolean {
   const from = originHost(headers.get('origin'))
   if (!from) return false
-  const host = seenHost(headers)
-  if (from === host || hostAllowed(from, allowedHosts())) return true
-  return development && isLoopback(from) && isLoopback(host)
+  if (matchesServer(from, headers)) return true
+  return development && trustedWhileDeveloping(from, headers)
 }
 
 /** For route handlers, such as sign-out. */

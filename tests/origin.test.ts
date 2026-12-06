@@ -48,6 +48,23 @@ describe('a form post', () => {
     expect(originTrusted(headers({ origin: 'https://evil.example', host: 'localhost:3000' }), true)).toBe(false)
   })
 
+  it('goes ahead in GitHub Codespaces while developing, with the browser on localhost and the tunnel reporting the codespace', () => {
+    const codespace = 'shiny-example-abc123-3000.app.github.dev'
+    for (const host of ['localhost:3000', codespace]) {
+      const forwarded = headers({ origin: 'http://localhost:3000', host, 'x-forwarded-host': codespace })
+      expect(originTrusted(forwarded, true), host).toBe(true)
+      expect(originTrusted(forwarded, false), host).toBe(false)
+    }
+    expect(originTrusted(headers({ origin: `https://${codespace}`, host: 'localhost:3000', 'x-forwarded-host': codespace }), false)).toBe(true)
+    expect(originTrusted(headers({ origin: 'https://evil.example', host: 'localhost:3000', 'x-forwarded-host': codespace }), true)).toBe(false)
+  })
+
+  it('goes ahead while developing when the page matches the Host header but a proxy reports another host', () => {
+    const proxied = headers({ origin: 'https://preview.example', host: 'preview.example', 'x-forwarded-host': 'internal.example' })
+    expect(originTrusted(proxied, true)).toBe(true)
+    expect(originTrusted(proxied, false)).toBe(false)
+  })
+
   it('goes ahead from a host listed in QUEUELESS_ALLOWED_ORIGINS', () => {
     const before = process.env.QUEUELESS_ALLOWED_ORIGINS
     process.env.QUEUELESS_ALLOWED_ORIGINS = 'preview.example'

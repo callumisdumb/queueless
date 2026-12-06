@@ -143,7 +143,7 @@ All optional for the demo. Put any you want in a file called `.env.local` in the
 | `DEMO_CASE_SYSTEM_DB` | Where the demo case system's database lives | Next to the service's database |
 | `QUEUELESS_DEMO` | `off` removes the demo case system, the test details and the prototype banner | Demo mode is on |
 | `QUEUELESS_SECURE_COOKIES` | `on` marks cookies Secure even if the proxy in front does not say the request was HTTPS | Secure when the request was HTTPS |
-| `QUEUELESS_ALLOWED_ORIGINS` | Extra addresses forms may be sent from, separated by commas, such as `check.example.org` or `*.example.org`. For a proxy, tunnel or preview pane that does not pass the browser's address on | Only the address the server sees |
+| `QUEUELESS_ALLOWED_ORIGINS` | Extra addresses forms may be sent from, separated by commas, such as `check.example.org` or `*.example.org`. For a proxy, tunnel or preview pane that does not pass the browser's address on. Write the address the browser shows, not the one the server reports | Only the address the server sees, plus local previews while developing |
 
 To try it locked, as it would run for a pilot:
 
@@ -168,15 +168,33 @@ QUEUELESS_SECTOR=private QUEUELESS_BRAND_COLOUR='#5b2a86' npm run dev
 
 The browser is showing the service at one address, but the server is told another. This happens behind some proxies, tunnels and preview panes. Next.js then refuses every form, to stop other sites sending forms in your name.
 
-On your own machine, an address such as `localhost` on another port is trusted automatically while `npm run dev` is running. For anything else, the terminal running the server prints a line that says what to add. For example:
+While `npm run dev` is running, two cases are trusted without any setting:
+
+- a page open at an address on your own machine, such as `localhost:3000`, whatever address a tunnel reports. This covers GitHub Codespaces and VS Code port forwarding.
+- a page whose address matches the Host header, when a proxy reports a different one.
+
+A production server (`npm start`) trusts neither. For anything else, the terminal running the server prints the exact line to add. The value is always the address in the browser's address bar, without `https://`. It is never the address the server reports.
 
 ```bash
-# On your Mac, in the queueless folder
+# In the terminal where the server runs, in the queueless folder
 echo 'QUEUELESS_ALLOWED_ORIGINS=preview.example.org' >> .env.local
 npm run dev
 ```
 
-Use the address shown in the browser, without `https://`. Restart the server after changing it.
+Restart the server after changing it.
+
+### In GitHub Codespaces
+
+`npm run dev` works with no setting. Opening the forwarded address that ends in `.app.github.dev` also works with no setting, because GitHub passes that address on to the server.
+
+A production build opened at `localhost:3000` through port forwarding needs that address trusted:
+
+```bash
+# In the Codespace terminal, in the queueless folder
+echo 'QUEUELESS_ALLOWED_ORIGINS=localhost:3000' >> .env.local
+npm run build
+npm start
+```
 
 ## Check it
 
