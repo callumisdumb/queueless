@@ -1,0 +1,44 @@
+{
+  "name": "queueless",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Check your social care assessment request: a status service that sits beside the council case system. Prototype with made-up people.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "styles": "node scripts/styles.mjs",
+    "predev": "npm run styles",
+    "dev": "next dev",
+    "prebuild": "npm run styles",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "pretypecheck": "npm run styles",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run build && npm run test:e2e"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "govuk-frontend": "^6.6.0",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.0",
+    "sass": "^1.108.2",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}
