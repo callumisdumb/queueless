@@ -1,9 +1,34 @@
 import { type NextRequest, NextResponse } from 'next/server'
+import { allowedHosts, hostAllowed, isLoopback, originHost, seenHost } from '@/lib/origin'
 import { PERSON_COOKIE, STAFF_COOKIE, STAFF_ONLY, lockOn, newPersonSession, readPersonSession, safeNext, staffSessionValid } from '@/lib/session'
 
 const SIGN_IN = '/staff/sign-in'
 const SIGN_OUT = '/staff/sign-out'
 const PERSON_ONLY = /^\/status(\/|$)/
+
+const warned = new Set<string>()
+
+/**
+ * Only on a developer's own machine. A local preview pane or proxy often shows the service on one localhost port
+ * while telling the server another, and Next.js then turns away every form. When both addresses are on this
+ * machine, the request is passed on with the browser's address, so forms work. Anything else that does not match
+ * gets one clear line in the terminal saying what to add to QUEUELESS_ALLOWED_ORIGINS.
+ */
+function trustLocalPreview(request: NextRequest, headers: Headers) {
+  if (process.env.NODE_ENV !== 'development' || request.method !== 'POST') return
+  const from = originHost(request.headers.get('origin'))
+  const host = seenHost(request.headers)
+  if (!from || from === host || hostAllowed(from, allowedHosts())) return
+  if (isLoopback(from) && isLoopback(host)) {
+    headers.set('x-forwarded-host', from)
+    return
+  }
+  if (warned.has(from)) return
+  warned.add(from)
+  console.warn(
+    `Forms will not work at ${from}: the browser is on ${from} but the server sees ${host}. Add QUEUELESS_ALLOWED_ORIGINS=${from} to .env.local, then restart the server.`,
+  )
+}
 
 /** A redirect to a path on this site, keeping the host and port the browser used. */
 function go(request: NextRequest, path: string) {
@@ -75,6 +100,7 @@ export function proxy(request: NextRequest) {
   ].join('; ')
 
   const headers = new Headers(request.headers)
+  trustLocalPreview(request, headers)
   headers.set('x-nonce', nonce)
   headers.set('Content-Security-Policy', policy)
   const response = NextResponse.next({ request: { headers } })

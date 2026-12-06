@@ -50,3 +50,23 @@ test('a private provider gets its own wording, such as where complaints go', asy
   await page.goto('/privacy')
   await expect(page.getByText(/Article 6\(1\)\(b\)/)).toBeVisible()
 })
+
+test('forms work from a host listed in QUEUELESS_ALLOWED_ORIGINS, and from nowhere else', async ({ page, request }) => {
+  await page.goto('/check')
+  const field = await page.locator('form').first().locator('input[name^="$ACTION_ID_"]').first().getAttribute('name')
+  expect(field).toBeTruthy()
+  const send = (origin: string) =>
+    request.post('/check', {
+      multipart: { [field!]: '', ref: 'K7MR 4QXA', 'dob-day': '14', 'dob-month': '3', 'dob-year': '1948' },
+      headers: { origin },
+      maxRedirects: 0,
+    })
+  /* From the listed host, the form is handled: here it goes back to the page, because no case system is connected. */
+  expect((await send('https://preview.example')).status()).toBe(303)
+  /* From anywhere else, Next.js refuses it. */
+  expect((await send('https://evil.example')).status()).toBeGreaterThanOrEqual(400)
+
+  const signOut = (origin: string) => request.post('/sign-out', { headers: { origin }, maxRedirects: 0 })
+  expect((await signOut('https://preview.example')).status()).toBe(303)
+  expect((await signOut('https://evil.example')).status()).toBe(403)
+})

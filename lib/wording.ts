@@ -109,6 +109,7 @@ export const GROUPS: WordGroup[] = [
   { id: 'status', title: 'Request page', hint: 'What people see about their request at each stage.', prefixes: ['status.', 'visit.', 'step.', 'sent.'] },
   { id: 'forms', title: 'Questions and messages', hint: 'Answering the check-in question, telling the team about a change and closing a request.', prefixes: ['still.', 'changed.', 'notNeeded.', 'count.', 'done.'] },
   { id: 'other', title: 'Other pages', hint: 'Contact, signing out, page not found and problem pages.', prefixes: ['contact.', 'signedOut.', 'timeout.', 'notFound.', 'problem.'] },
+  { id: 'frame', title: 'Banner, menu and footer', hint: 'The prototype banner, the menu, the footer and the test details shown in demo mode.', prefixes: ['phase.', 'nav.', 'footer.', 'demo.'] },
   { id: 'shared', title: 'Shared lines', hint: 'The service name, the prototype banner and lines used on several pages.', prefixes: [''] },
 ]
 

@@ -5,6 +5,7 @@ import { SEEDS, refOf } from '@/content/demo'
 import { setup } from '@/lib/page'
 import { showRef } from '@/lib/refs'
 import { demoMode } from '@/lib/service'
+import type { T } from '@/lib/wording'
 
 export const instant = false
 
@@ -15,22 +16,22 @@ export async function generateMetadata() {
 
 /** A few of the made-up people, so anyone trying the prototype can see each kind of page. */
 const TRY = [
-  ['K7MR4QX', 'On the waiting list, and asked if they still need an assessment'],
-  ['HB2T9WN', 'Assessment booked'],
-  ['PX4D7GK', 'Request just received'],
-  ['CZ9F3HS', 'Request closed'],
+  ['K7MR4QX', 'demo.shows.waiting'],
+  ['HB2T9WN', 'demo.shows.booked'],
+  ['PX4D7GK', 'demo.shows.received'],
+  ['CZ9F3HS', 'demo.shows.closed'],
 ] as const
 
-function TestDetails() {
+function TestDetails({ t }: { t: T }) {
   const rows = TRY.map(([stem, shows]) => {
     const seed = SEEDS.find((s) => s.stem === stem)!
     const [y, m, d] = seed.dob.split('-').map(Number)
-    return [<span className="app-reference" key="r">{showRef(refOf(stem))}</span>, `${d} ${m} ${y}`, shows]
+    return [<span className="app-reference" key="r">{showRef(refOf(stem))}</span>, `${d} ${m} ${y}`, t(shows)]
   })
   return (
-    <Details summary="Test details for this prototype">
-      <p className="govuk-body">Everyone in this prototype is made up. Use any of these to see what people would see.</p>
-      <Table head={['Reference number', 'Date of birth', 'What you will see']} rows={rows} />
+    <Details summary={t('demo.summary')}>
+      <p className="govuk-body">{t('demo.intro')}</p>
+      <Table head={[t('demo.ref'), t('demo.dob'), t('demo.shows')]} rows={rows} />
     </Details>
   )
 }
@@ -47,7 +48,7 @@ export default async function StartPage() {
           <P text={t('start.tell')} />
           <Bullets text={t('start.tell.list')} />
           <StartButton href="/check">{t('start.button')}</StartButton>
-          {demoMode() ? <TestDetails /> : null}
+          {demoMode() ? <TestDetails t={t} /> : null}
 
           <h2 className="govuk-heading-m">{t('start.before.title')}</h2>
           <P text={t('start.before.need')} />

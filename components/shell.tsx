@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 import { lockOn, personRef } from '@/lib/auth'
 import { demoMode, words } from '@/lib/service'
 import type { T } from '@/lib/wording'
-import { Words } from './govuk'
+import { P, Words } from './govuk'
 
 function Mark() {
   return (
@@ -89,7 +89,7 @@ function PhaseBanner({ t }: { t: T }) {
   return (
     <div className="govuk-phase-banner">
       <p className="govuk-phase-banner__content">
-        <strong className="govuk-tag govuk-phase-banner__content__tag">Prototype</strong>
+        <strong className="govuk-tag govuk-phase-banner__content__tag">{t('phase.tag')}</strong>
         <span className="govuk-phase-banner__text">
           {t('phase.text')}{' '}
           <Link className="govuk-link" href="/about" prefetch={false}>
@@ -104,16 +104,16 @@ function PhaseBanner({ t }: { t: T }) {
 
 function Footer({ t }: { t: T }) {
   const links: [string, string][] = [
-    ['/contact', 'Contact'],
-    ['/accessibility', 'Accessibility statement'],
-    ['/privacy', 'Privacy'],
-    ['/cookies', 'Cookies'],
-    ['/about', 'About this prototype'],
+    ['/contact', t('footer.contact')],
+    ['/accessibility', t('footer.accessibility')],
+    ['/privacy', t('footer.privacy')],
+    ['/cookies', t('footer.cookies')],
+    ['/about', t('footer.about')],
   ]
   return (
     <footer className="app-footer">
       <div className="govuk-width-container">
-        <h2 className="govuk-visually-hidden">Support links</h2>
+        <h2 className="govuk-visually-hidden">{t('footer.heading')}</h2>
         <ul className="app-footer__list">
           {links.map(([href, label]) => (
             <li key={href}>
@@ -123,10 +123,8 @@ function Footer({ t }: { t: T }) {
             </li>
           ))}
         </ul>
-        <p className="app-footer__meta">{t('team.org')} is made up for this prototype. It is not a real organisation.</p>
-        <p className="app-footer__meta">
-          Built with <a className="govuk-link" href="https://frontend.design-system.service.gov.uk/">GOV.UK Frontend</a>, which is open source under the MIT licence.
-        </p>
+        <P className="app-footer__meta" text={t('footer.madeUp')} />
+        <P className="app-footer__meta" text={t('footer.builtWith')} />
       </div>
     </footer>
   )
@@ -157,7 +155,7 @@ export async function PublicShell({ children, back, active }: { children: ReactN
     <>
       <SkipLink t={t} />
       <Header name={t('team.org')} />
-      <ServiceNav name={t('service.name')} href="/" items={items} />
+      <ServiceNav name={t('service.name')} href="/" items={items} label={t('nav.label')} />
       <div className="govuk-width-container">
         {demoMode() ? <PhaseBanner t={t} /> : null}
         <Main back={back}>{children}</Main>

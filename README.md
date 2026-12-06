@@ -93,6 +93,8 @@ See [Making your service look like GOV.UK](https://www.gov.uk/service-manual/des
 
 A Scottish public body could also use the [Scottish Government Design System](https://designsystem.gov.scot/), which is open source and built for the Scottish public sector.
 
+Civica's [Firefly](https://firefly.civica.com/) design system was considered for private providers. It cannot be used here: it is shared through Civica's own SharePoint and Azure DevOps with no licence, its colours are chosen to project Civica's brand, and its components are built on Bootstrap and jQuery, so they need JavaScript.
+
 ## Change the wording
 
 ### In the app
@@ -141,6 +143,7 @@ All optional for the demo. Put any you want in a file called `.env.local` in the
 | `DEMO_CASE_SYSTEM_DB` | Where the demo case system's database lives | Next to the service's database |
 | `QUEUELESS_DEMO` | `off` removes the demo case system, the test details and the prototype banner | Demo mode is on |
 | `QUEUELESS_SECURE_COOKIES` | `on` marks cookies Secure even if the proxy in front does not say the request was HTTPS | Secure when the request was HTTPS |
+| `QUEUELESS_ALLOWED_ORIGINS` | Extra addresses forms may be sent from, separated by commas, such as `check.example.org` or `*.example.org`. For a proxy, tunnel or preview pane that does not pass the browser's address on | Only the address the server sees |
 
 To try it locked, as it would run for a pilot:
 
@@ -160,6 +163,20 @@ To see the private-provider look:
 # On your Mac, in the queueless folder
 QUEUELESS_SECTOR=private QUEUELESS_BRAND_COLOUR='#5b2a86' npm run dev
 ```
+
+## If every form says "Invalid Server Actions request"
+
+The browser is showing the service at one address, but the server is told another. This happens behind some proxies, tunnels and preview panes. Next.js then refuses every form, to stop other sites sending forms in your name.
+
+On your own machine, an address such as `localhost` on another port is trusted automatically while `npm run dev` is running. For anything else, the terminal running the server prints a line that says what to add. For example:
+
+```bash
+# On your Mac, in the queueless folder
+echo 'QUEUELESS_ALLOWED_ORIGINS=preview.example.org' >> .env.local
+npm run dev
+```
+
+Use the address shown in the browser, without `https://`. Restart the server after changing it.
 
 ## Check it
 

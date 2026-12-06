@@ -66,6 +66,7 @@ The browser tests run every journey both ways to hold this.
 - Request pages are checked in `proxy.ts` and again in each page and action (`requirePerson`, `personRef`).
 - No inline styles and no inline scripts. The content security policy blocks both.
 - Sign-out is a form post to a route handler, with a same-origin check, so another site cannot sign anyone out.
+- Origin checks for forms follow one set of rules, in `lib/origin.ts`. Next.js applies them to server actions through `experimental.serverActions.allowedOrigins` in `next.config.ts`, and the sign-out routes call `sameOrigin()`. Never turn the check off. Behind a proxy that hides the browser's address, list that address in `QUEUELESS_ALLOWED_ORIGINS`.
 
 ### Before you finish
 

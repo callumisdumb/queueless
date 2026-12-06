@@ -71,7 +71,7 @@ export default defineConfig({
       url: LIVE_URL,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { PORT: port(LIVE_URL), QUEUELESS_DB: '.tmp/e2e-live/queueless.db', QUEUELESS_DEMO: 'off', QUEUELESS_SECTOR: 'private', QUEUELESS_BRAND_COLOUR: '#5b2a86', STAFF_PASSCODE: TEST_PASSCODE, SESSION_SECRET: '' },
+      env: { PORT: port(LIVE_URL), QUEUELESS_DB: '.tmp/e2e-live/queueless.db', QUEUELESS_DEMO: 'off', QUEUELESS_SECTOR: 'private', QUEUELESS_BRAND_COLOUR: '#5b2a86', QUEUELESS_ALLOWED_ORIGINS: 'preview.example', STAFF_PASSCODE: TEST_PASSCODE, SESSION_SECRET: '' },
     },
   ],
 })

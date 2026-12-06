@@ -1,7 +1,18 @@
 import type { NextConfig } from 'next'
+import { allowedHosts } from './lib/origin'
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  experimental: {
+    serverActions: {
+      /*
+       * Forms post to server actions, and Next.js turns away a post whose Origin does not match the host it sees.
+       * Behind a proxy, tunnel or preview pane that does not pass on the browser's address, list that address in
+       * QUEUELESS_ALLOWED_ORIGINS. See lib/origin.ts.
+       */
+      allowedOrigins: allowedHosts(),
+    },
+  },
   partialPrefetching: true,
   poweredByHeader: false,
   /*
